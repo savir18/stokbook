@@ -1,0 +1,32 @@
+node_modules
+/build
+/dist
+/.svelte-kit
+.DS_Store
+Thumbs.db
+.env
+.env.*
+*.log
+
+# No one's shares belong in this repository: every data file is kept out, except the small made-up test databases.
+*.xlsx
+*.xlsm
+*.xls
+*.csv
+*.accdb
+*.mdb
+*.laccdb
+*.ldb
+/sample
+/data
+settings.json
+state.json
+deposits.json
+dates.json
+tax.json
+history.json
+login.json
+before-restore.json
+Stokbook backup*.json
+!/tests/fixtures/*.accdb
+!/tests/fixtures/*.mdb
