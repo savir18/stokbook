@@ -134,7 +134,7 @@
 			{#if worth?.missing.length}<p class="mt-2 text-xs text-soon">Left out, because no past prices were found: {worth.missing.join(', ')}. Open the stock to set its symbol.</p>{/if}
 		</section>
 
-		<div class="mb-5 grid items-start gap-5 xl:grid-cols-2">
+		<div class="mb-5 grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-2">
 			<section class="rounded-xl border border-line bg-panel p-4 text-sm">
 				<div class="mb-3 flex items-center justify-between gap-2"><h2 class="text-lg font-semibold">Where your money is</h2>{#if grouped}<div class="flex text-xs" role="group" aria-label="Split by"><button onclick={() => (split_by = 'stock')} aria-pressed={split_by === 'stock'} class={pill(split_by === 'stock')}>By stock</button><button onclick={() => (split_by = 'group')} aria-pressed={split_by === 'group'} class={pill(split_by === 'group')}>By group</button></div>{/if}</div>
 				{#if data.deposits && total}<p class="mb-3 text-muted">{inr(total)} in shares and {inr(data.deposits)} in fixed deposits: {Math.round((total / (total + data.deposits)) * 100)}% in shares.</p>{/if}

@@ -32,7 +32,20 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      - run: choco install made2010 --version=2024.4.13 -y --no-progress
+      - name: Install Microsoft's Access engine, from Microsoft and signed by them
+        shell: pwsh
+        run: |
+          $page = (Invoke-WebRequest 'https://www.microsoft.com/en-us/download/details.aspx?id=54920').Content
+          $url = [regex]::Match($page, 'https://download\.microsoft\.com/[^"\\]+accessdatabaseengine_X64\.exe', 'IgnoreCase').Value
+          if (-not $url) { throw 'Microsoft no longer lists the download' }
+          Write-Host $url
+          $exe = Join-Path $env:RUNNER_TEMP 'ace.exe'
+          Invoke-WebRequest $url -OutFile $exe
+          $sig = Get-AuthenticodeSignature $exe
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { throw "Not signed by Microsoft: $($sig.Status) $($sig.SignerCertificate.Subject)" }
+          $p = Start-Process $exe '/quiet' -Wait -PassThru
+          Write-Host "installer ended with $($p.ExitCode)"
+          if ($p.ExitCode -notin 0, 3010) { exit 1 }
       - run: npx vitest run src/lib/server/access.windows.test.ts
         env: { STOKBOOK_ACCESS: '1' }
   windows:

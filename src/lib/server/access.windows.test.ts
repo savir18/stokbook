@@ -16,7 +16,7 @@ const ps = (script: string) => {
 };
 describe.runIf(process.platform === 'win32' && process.env.STOKBOOK_ACCESS === '1')('a real Access database', () => {
 	let file = '';
-	const open = () => `$c = New-Object System.Data.OleDb.OleDbConnection 'Provider=Microsoft.ACE.OLEDB.12.0;Data Source=${file}'; $c.Open(); $q = $c.CreateCommand();`;
+	const open = () => `$c = New-Object System.Data.OleDb.OleDbConnection 'Provider=Microsoft.ACE.OLEDB.16.0;Data Source=${file}'; $c.Open(); $q = $c.CreateCommand();`;
 	const sql = (...list: string[]) => ps(`${open()} foreach ($s in @(${list.map((s) => `'${s.replace(/'/g, "''")}'`).join(', ')})) { $q.CommandText = $s; [void]$q.ExecuteNonQuery() }; $c.Close()`);
 	const ask = (s: string) => ps(`${open()} $q.CommandText = '${s.replace(/'/g, "''")}'; $r = $q.ExecuteReader(); while ($r.Read()) { $v = @(); for ($i = 0; $i -lt $r.FieldCount; $i++) { if ($r[$i] -is [datetime]) { $v += $r[$i].ToString('yyyy-MM-dd') } else { $v += [string]$r[$i] } }; $v -join '|' }; $c.Close()`).split(/\r?\n/);
 	const held = () => holdings(replay(D.trades()), D.today()).map((h) => [h.symbol, h.qty]);
@@ -27,7 +27,7 @@ describe.runIf(process.platform === 'win32' && process.env.STOKBOOK_ACCESS === '
 		D.resetData();
 		resetHistory();
 		file = path.join(dir, 'My shares.accdb');
-		ps(`$x = New-Object -ComObject ADOX.Catalog; [void]$x.Create('Provider=Microsoft.ACE.OLEDB.12.0;Data Source=${file};Jet OLEDB:Engine Type=5'); $x.ActiveConnection.Close()`);
+		ps(`$x = New-Object -ComObject ADOX.Catalog; [void]$x.Create('Provider=Microsoft.ACE.OLEDB.16.0;Data Source=${file};Jet OLEDB:Engine Type=5'); $x.ActiveConnection.Close()`);
 		sql(
 			'CREATE TABLE [My trades] ([ID] COUNTER PRIMARY KEY, [Stock] TEXT(50) NOT NULL, [Trade Date] DATETIME, [Type] TEXT(10), [Quantity] LONG, [Price] CURRENCY, [Charges] DOUBLE)',
 			"INSERT INTO [My trades] ([Stock], [Trade Date], [Type], [Quantity], [Price], [Charges]) VALUES ('TCS', #2026-01-05#, 'BUY', 10, 3000.55, 5)",

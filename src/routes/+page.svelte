@@ -222,7 +222,7 @@
 				{@const x = data.harvest}
 				<details class="rounded-xl border border-line bg-panel p-5">
 					<summary class="cursor-pointer font-semibold">Before 31 March: what you hold and this year's tax</summary>
-					<div class="mt-3 grid gap-6 md:grid-cols-2">
+					<div class="mt-3 grid grid-cols-[minmax(0,1fr)] gap-6 md:grid-cols-2">
 						<div><p class="mb-2 text-muted">{inr(x.left)} of this year's tax-free long-term gains is still unused. It doesn't carry over. Long-term gains you hold now:</p>
 							<ul>{#each x.gains.slice(0, 10) as g (g.symbol)}<li class="flex justify-between border-t border-line/60 py-1"><span>{g.symbol} <span class="text-muted">({g.qty} shares)</span></span><span class="tabular-nums">{inr(g.gain)}</span></li>{:else}<li class="text-muted">None</li>{/each}</ul></div>
 						<div><p class="mb-2 text-muted">{x.taxedGains ? `You have ${inr(x.taxedGains)} of taxable gains this year. A loss you book reduces them.` : 'You have no taxable gains this year. A loss you book would carry forward for 8 years.'} Losses you hold now:</p>
@@ -238,7 +238,7 @@
 						<h2 class="text-lg font-semibold">FY {y.fy}{y.fy === data.fy ? ' so far' : ''}</h2>
 						<p class="font-serif text-2xl font-semibold tabular-nums">{inr(y.total)} <span class="text-sm font-normal text-muted">tax on your shares</span></p>
 					</div>
-					<div class="grid gap-6 xl:grid-cols-2">
+					<div class="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-2">
 						<table class="w-full self-start">
 							<tbody>
 								{#each [['Sold for (after charges)', inr(y.saleValue), true], ['What those shares cost', inr(y.cost), true], ['Short-term gains, less losses', signed(y.shortGain), true], ['Long-term gains, less losses', signed(y.longGain), true], ['Short-term loss used on long-term gains', `−${inr(y.shortLossUsedOnLong)}`, y.shortLossUsedOnLong], ['Earlier years’ losses used', `−${inr(y.broughtShort + y.broughtLong)}`, y.broughtShort + y.broughtLong], ['Tax-free long-term gains used', `−${inr(y.exemptionUsed)}`, y.exemptionUsed], ['Unused basic exemption', `−${inr(y.basicUsed)}`, y.basicUsed]] as [label, value, show] (label)}{#if show}<tr class="border-b border-line/60"><td class="py-1.5 text-muted">{label}</td><td class="py-1.5 text-right tabular-nums">{value}</td></tr>{/if}{/each}

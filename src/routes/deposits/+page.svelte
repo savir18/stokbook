@@ -99,7 +99,7 @@
 	{/if}
 
 	{#if open.length}
-		<div class="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+		<div class="grid grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-2 2xl:grid-cols-3">
 			{#each open as x (x.id)}
 				<article class="rounded-xl border bg-panel p-4 text-sm {x.left < 0 ? 'border-warn/60' : x.left <= x.remind ? 'border-soon/60' : 'border-line'}">
 					<div class="flex items-baseline gap-2"><h2 class="font-semibold">{x.bank}</h2><span class="min-w-0 flex-1 truncate text-muted">{x.label}</span><span class="tabular-nums">{x.rate}%</span></div>

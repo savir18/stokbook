@@ -37,7 +37,7 @@
 	{#if form?.message}<p class="mb-4 rounded-lg border px-3 py-2 text-sm {form.ok ? 'border-signal/40 text-signal' : 'border-warn/40 text-warn'}" role="status">{form.message}</p>{/if}
 
 	<h2 class="mb-3 text-lg font-semibold">Your files</h2>
-	<div class="mb-8 grid items-start gap-4 xl:grid-cols-2">
+	<div class="mb-8 grid grid-cols-[minmax(0,1fr)] items-start gap-4 xl:grid-cols-2">
 		<FileCard file={data.files.list} native={data.files.native} title="Your stock list" hint="The stocks you own: name, quantity and what you paid." />
 		<PriceSource files={data.files} />
 		{#if data.links.length && data.priceNames.length}

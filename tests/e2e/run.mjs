@@ -9,7 +9,9 @@ import { chromium } from 'playwright';
 import { PRICES, writeList, writePrices } from '../sample.mjs';
 import { start } from './prices-server.mjs';
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stokbook-e2e-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stokbook-e2e-'));
+const dir = path.join(root, 'Documents and investments', 'Shares held with the family since 2019'); // as long as real paths get
+fs.mkdirSync(dir, { recursive: true });
 const shots = process.env.SHOTS;
 if (shots) fs.mkdirSync(shots, { recursive: true });
 const list = path.join(dir, 'My stocks.xlsx');
@@ -389,7 +391,7 @@ try {
 	});
 	await step('narrow window', async () => {
 		await page.setViewportSize({ width: 460, height: 800 });
-		for (const p of ['/', '/charts', '/?tab=tax', '/deposits', '/dates', '/settings', '/stock/TCS', '/?tab=movers', '/?tab=trades', '/?tab=sell', '/watchlist', '/plan', '/import', '/statement']) {
+		for (const p of ['/', '/charts', '/?tab=tax', '/deposits', '/dates', '/settings', '/stock/TCS', '/?tab=movers', '/?tab=trades', '/?tab=sell', '/watchlist', '/plan', '/import', '/statement', '/setup']) {
 			await page.goto(base + p);
 			await page.waitForTimeout(200);
 			const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
@@ -426,5 +428,5 @@ try {
 	await browser.close();
 	server.kill();
 	site.stop();
-	fs.rmSync(dir, { recursive: true, force: true });
+	fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
