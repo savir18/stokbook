@@ -1,7 +1,7 @@
 // Past prices for the charts, from Yahoo Finance's free chart data (no key). Only the stock's symbol is sent.
-// Your sheet stays the source of today's price: alerts, values and gains never use this.
+// Today's price comes from your price file, unless you chose the internet for that too (live.ts).
 import type { Dividend, Split } from '../actions.ts';
-import type { Bar } from '../prices.ts';
+import type { Bar, PriceRow } from '../prices.ts';
 import { istDay } from '../prices.ts';
 import { readSettings } from './settings.ts';
 
@@ -18,19 +18,41 @@ const cache = new Map<string, { at: number; keep: number; value: Promise<History
 /** The symbol Yahoo knows: yours if you set one, else the NSE one. */
 export const netSymbol = (sym: string) => readSettings().netSymbols[sym] ?? (/^\^/.test(sym) ? sym : ({ 'NIFTY 50': '^NSEI', NIFTY: '^NSEI', SENSEX: '^BSESN', 'BANK NIFTY': '^NSEBANK', BANKNIFTY: '^NSEBANK', 'NIFTY BANK': '^NSEBANK' } as Record<string, string>)[sym] ?? `${sym}.NS`);
 
-async function load(symbol: string, range: Range): Promise<History> {
-	const now = Math.floor(Date.now() / 1000);
-	const span = range === '3y' ? `period1=${now - 3 * 365 * 86400}&period2=${now}` : `range=${range}`; // Yahoo has no 3-year range
+type Q = Record<'open' | 'high' | 'low' | 'close' | 'volume', (number | null)[] | undefined>;
+type Meta = { regularMarketPrice?: number; regularMarketTime?: number; previousClose?: number; chartPreviousClose?: number; regularMarketDayHigh?: number; regularMarketDayLow?: number; regularMarketVolume?: number; fiftyTwoWeekHigh?: number; fiftyTwoWeekLow?: number; longName?: string; shortName?: string };
+type Reply = { chart?: { result?: { meta?: Meta; timestamp?: number[]; indicators?: { quote?: Q[] }; events?: { dividends?: Record<string, { date?: number; amount?: number }>; splits?: Record<string, { date?: number; numerator?: number; denominator?: number }> } }[] } };
+async function ask(symbol: string, query: string): Promise<Reply> {
 	let res: Response;
 	try {
-		res = await fetch(`${base()}/v8/finance/chart/${encodeURIComponent(symbol)}?${span}&interval=${STEP[range]}&includePrePost=false&events=div%2Csplit`, { headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', accept: 'application/json' }, signal: AbortSignal.timeout(12_000) });
+		res = await fetch(`${base()}/v8/finance/chart/${encodeURIComponent(symbol)}?${query}&includePrePost=false`, { headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', accept: 'application/json' }, signal: AbortSignal.timeout(12_000) });
 	} catch {
-		throw new NetError('Past prices could not be fetched: no internet, or the price site did not answer.');
+		throw new NetError('Prices could not be fetched: no internet, or the price site did not answer.');
 	}
 	if (res.status === 404) throw new NetError(`The price site has no stock called ${symbol}.`);
 	if (!res.ok) throw new NetError(res.status === 429 ? 'The price site is busy; try again in a minute.' : `The price site answered with an error (${res.status}).`);
-	type Q = Record<'open' | 'high' | 'low' | 'close' | 'volume', (number | null)[] | undefined>;
-	const j = (await res.json()) as { chart?: { result?: { timestamp?: number[]; indicators?: { quote?: Q[] }; events?: { dividends?: Record<string, { date?: number; amount?: number }>; splits?: Record<string, { date?: number; numerator?: number; denominator?: number }> } }[] } };
+	try {
+		return (await res.json()) as Reply;
+	} catch {
+		throw new NetError('The price site sent an answer that makes no sense.');
+	}
+}
+
+/** The price now, with the previous close and the day's and year's range when the site gives them. */
+export async function latest(symbol: string): Promise<Omit<PriceRow, 'symbol'>> {
+	const r = (await ask(symbol, 'range=1d&interval=1d')).chart?.result?.[0];
+	const m = r?.meta ?? {};
+	const q = r?.indicators?.quote?.[0];
+	const pos = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null);
+	const price = pos(m.regularMarketPrice) ?? pos(q?.close?.at(-1));
+	const time = m.regularMarketTime ?? r?.timestamp?.at(-1);
+	if (!price || !time) throw new NetError(`The price site has no price for ${symbol}.`);
+	return { name: m.longName || m.shortName || symbol.replace(/\.(NS|BO)$/, ''), price, prevClose: pos(m.previousClose) ?? pos(m.chartPreviousClose), open: pos(q?.open?.at(-1)), high: pos(m.regularMarketDayHigh), low: pos(m.regularMarketDayLow), volume: m.regularMarketVolume || null, high52: pos(m.fiftyTwoWeekHigh), low52: pos(m.fiftyTwoWeekLow), time: time * 1000, row: 0 };
+}
+
+async function load(symbol: string, range: Range): Promise<History> {
+	const now = Math.floor(Date.now() / 1000);
+	const span = range === '3y' ? `period1=${now - 3 * 365 * 86400}&period2=${now}` : `range=${range}`; // Yahoo has no 3-year range
+	const j = await ask(symbol, `${span}&interval=${STEP[range]}&events=div%2Csplit`);
 	const r = j.chart?.result?.[0];
 	const q = r?.indicators?.quote?.[0];
 	const out: Candle[] = [];

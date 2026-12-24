@@ -1,28 +1,33 @@
 @import 'tailwindcss';
-@import '@fontsource-variable/inter'; /* bundled, so it works offline */
+/* bundled, so they work offline */
+@import '@fontsource-variable/ibm-plex-sans';
+@import '@fontsource-variable/source-serif-4';
 
-/* One plain look, light or dark: white or charcoal, one quiet blue, no gradients, glows or shadows.
-   Green and red are for gains and losses only. */
+/* One look, light or dark: an account book. A maroon spine down the side, white pages, thin rules, a double
+   rule under a total. Serif for titles and the amounts that matter, everything else in one plain sans.
+   Green and red are for gains and losses only. No gradients, glows or shadows. */
 @theme {
-	--color-night: #f6f6f4;
+	--color-night: #f8f8f7;
 	--color-panel: #ffffff;
-	--color-line: #e2e2de;
-	--color-ink: #1f2328;
-	--color-muted: #5f656d;
-	--color-signal: #2f5d8a;
-	--color-warn: #a63a32;
-	--color-soon: #8a5a14;
-	--color-green-500: #2c7a50;
-	--color-green-400: #2c7a50;
-	--color-red-500: #b23b33;
-	--color-red-400: #b23b33;
-	--color-blue-500: #2f5d8a;
-	--color-blue-400: #2f5d8a;
-	--font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+	--color-line: #dfe0de;
+	--color-ink: #1d2124;
+	--color-muted: #5d6368;
+	--color-signal: #28507a;
+	--color-warn: #a3352d;
+	--color-soon: #805312;
+	--color-green-500: #27724a;
+	--color-green-400: #27724a;
+	--color-red-500: #b0362f;
+	--color-red-400: #b0362f;
+	--color-blue-500: #28507a;
+	--color-blue-400: #28507a;
+	--color-spine: #561a20;
+	--font-sans: 'IBM Plex Sans Variable', ui-sans-serif, system-ui, sans-serif;
+	--font-serif: 'Source Serif 4 Variable', Georgia, serif;
 	--font-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
-	--radius-md: 0.3rem;
-	--radius-lg: 0.4rem;
-	--radius-xl: 0.5rem;
+	--radius-md: 0.2rem;
+	--radius-lg: 0.25rem;
+	--radius-xl: 0.3rem;
 }
 
 html {
@@ -34,16 +39,16 @@ html {
 body { min-height: 100dvh; }
 
 html[data-theme='dark'] {
-	--color-night: #1b1c1e; --color-panel: #232527; --color-line: #36393c; --color-ink: #e4e4e2; --color-muted: #a2a6ab;
-	--color-signal: #8fb3d6; --color-warn: #dc8f88; --color-soon: #d3ab6a;
-	--color-green-500: #7dbb98; --color-green-400: #7dbb98; --color-red-500: #dc8f88; --color-red-400: #dc8f88; --color-blue-500: #8fb3d6; --color-blue-400: #8fb3d6;
+	--color-night: #191a1b; --color-panel: #202223; --color-line: #373a3c; --color-ink: #e7e6e3; --color-muted: #a4a8ab;
+	--color-signal: #93b6d9; --color-warn: #e0948c; --color-soon: #d6af70; --color-spine: #331317;
+	--color-green-500: #7fbf9b; --color-green-400: #7fbf9b; --color-red-500: #e0948c; --color-red-400: #e0948c; --color-blue-500: #93b6d9; --color-blue-400: #93b6d9;
 	color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
 	html[data-theme='system'] {
-		--color-night: #1b1c1e; --color-panel: #232527; --color-line: #36393c; --color-ink: #e4e4e2; --color-muted: #a2a6ab;
-		--color-signal: #8fb3d6; --color-warn: #dc8f88; --color-soon: #d3ab6a;
-		--color-green-500: #7dbb98; --color-green-400: #7dbb98; --color-red-500: #dc8f88; --color-red-400: #dc8f88; --color-blue-500: #8fb3d6; --color-blue-400: #8fb3d6;
+		--color-night: #191a1b; --color-panel: #202223; --color-line: #373a3c; --color-ink: #e7e6e3; --color-muted: #a4a8ab;
+		--color-signal: #93b6d9; --color-warn: #e0948c; --color-soon: #d6af70; --color-spine: #331317;
+		--color-green-500: #7fbf9b; --color-green-400: #7fbf9b; --color-red-500: #e0948c; --color-red-400: #e0948c; --color-blue-500: #93b6d9; --color-blue-400: #93b6d9;
 		color-scheme: dark;
 	}
 }
@@ -51,9 +56,45 @@ html[data-theme='dark'] {
 html[data-size='small'] { font-size: 14px; }
 html[data-size='large'] { font-size: 17.5px; }
 
+@layer base {
+	h1, h2 { font-family: var(--font-serif); }
+	h2 { font-size: 1.125rem; }
+	button, summary, select, [type='checkbox'], [type='radio'] { cursor: pointer; }
+	button:disabled { cursor: default; opacity: 0.55; }
+	:focus-visible { outline: 2px solid var(--color-signal); outline-offset: 2px; }
+	::selection { background: color-mix(in srgb, var(--color-signal) 22%, transparent); }
+}
+
+/* the spine of the book: the same words, in its own colours */
+.app-sidebar, .app-topbar {
+	--color-ink: #f7efe8;
+	--color-muted: #d6bcb8;
+	--color-line: #7b343b;
+	--color-signal: #ecc078;
+	background: var(--color-spine);
+	color: var(--color-ink);
+}
+
+/* a ruled table: a firm line on top, a double one under the total */
+.sheet { position: relative; background: var(--color-panel); border-top: 1.5px solid var(--color-ink); border-bottom: 1px solid var(--color-line); }
+.sheet tfoot td { border-top: 1px solid var(--color-ink); border-bottom: 3px double var(--color-ink); font-weight: 600; }
+/* amounts in a row, parted by hairlines instead of boxes */
+.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.2rem, 1fr)); background: var(--color-panel); border-top: 1.5px solid var(--color-ink); border-bottom: 1px solid var(--color-line); overflow: hidden; }
+.figures > div { padding: 0.75rem 1rem 0.8rem; box-shadow: -1px 0 0 var(--color-line), 0 -1px 0 var(--color-line); }
+
 .kbd { font-family: var(--font-mono); font-size: 0.68rem; border: 1px solid var(--color-line); border-radius: 3px; padding: 0 5px; }
 
 /* wide windows: pages use all of it */
 @media (min-width: 1280px) {
 	main.app-wide { max-width: none; padding-left: 2.5rem; padding-right: 2.5rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+	*, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+@media print {
+	html, html[data-theme] { --color-night: #fff; --color-panel: #fff; --color-ink: #000; --color-muted: #444; --color-line: #bbb; --color-green-500: #14532d; --color-red-500: #8b1a1a; font-size: 10.5pt; color-scheme: light; }
+	.app-sidebar, .app-topbar, .no-print { display: none !important; }
+	main.app-wide { padding: 0; max-width: none; }
+	tr, .figures { break-inside: avoid; }
+	@page { size: A4; margin: 14mm; }
 }

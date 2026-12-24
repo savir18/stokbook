@@ -32,7 +32,7 @@ export function start(port = 0) {
 		const ex = (d) => Date.parse(`${d}T03:45:00Z`) / 1000;
 		if (sym === 'ITC.NS') ev.dividends = { a: { amount: 6.5, date: ex('2025-02-12') }, b: { amount: 7.85, date: ex('2026-05-28') } };
 		if (sym === 'HDFCBANK.NS') ev.splits = { a: { date: ex('2025-08-26'), numerator: 2, denominator: 1, splitRatio: '2:1' } };
-		res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ chart: { result: [{ meta: { symbol: sym }, timestamp: t, events: ev, indicators: { quote: [q] } }], error: null } }));
+		res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ chart: { result: [{ meta: { symbol: sym, regularMarketPrice: end, regularMarketTime: Math.floor(Date.now() / 1000) - 90, chartPreviousClose: Math.round(end * 99) / 100, regularMarketDayHigh: end * 1.01, regularMarketDayLow: end * 0.98, regularMarketVolume: 1234567, fiftyTwoWeekHigh: end * 1.2, fiftyTwoWeekLow: end * 0.7, longName: `${sym.replace('.NS', '')} Limited` }, timestamp: t, events: ev, indicators: { quote: [q] } }], error: null } }));
 	});
 	return new Promise((r) => server.listen(port, '127.0.0.1', () => r({ url: `http://127.0.0.1:${server.address().port}`, seen, stop: () => server.close() })));
 }

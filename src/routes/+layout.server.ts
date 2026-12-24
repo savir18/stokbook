@@ -16,7 +16,7 @@ export const load: LayoutServerLoad = async ({ url }) => {
 		soon: s.list ? importantDates(Date.now(), 7).filter((i) => i.kind !== 'market').length : 0, // shown beside Important dates
 		status:
 			s.list || s.prices
-				? { ...freshness(), listName: s.list && path.basename(s.list.path), pricesName: s.prices && path.basename(s.prices.path), errors: [list.error, list.info?.warn, prices.error, prices.info?.warn].filter((x): x is string => !!x), skipped: listProblems() }
+				? { ...freshness(), listName: s.list && path.basename(s.list.path), live: s.priceFrom === 'internet', pricesName: s.priceFrom === 'internet' ? 'Yahoo Finance' : s.prices && path.basename(s.prices.path), errors: [list.error, list.info?.warn, prices.error, prices.info?.warn].filter((x): x is string => !!x), skipped: listProblems() }
 				: null
 	};
 };

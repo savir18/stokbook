@@ -1,6 +1,6 @@
 import { restoreBackup } from '#lib/server/backup.ts';
 import { act, field } from '#lib/server/act.ts';
-import { bump, priceBook, quote, refresh, today, trades, UserError } from '#lib/server/data.ts';
+import { bump, copies, priceBook, quote, refresh, restoreCopy, today, trades, UserError } from '#lib/server/data.ts';
 import { clearNet } from '#lib/server/net.ts';
 import { fileActions, filesView } from '#lib/server/pages.ts';
 import { COOKIE, createSession, endAllSessions, recordFailure, waitSeconds } from '#lib/server/sessions.ts';
@@ -14,6 +14,7 @@ export const load: PageServerLoad = async () => {
 	const held = holdings(replay(trades()), today()).map((h) => h.symbol);
 	return {
 		files: filesView(),
+		copies: copies(),
 		design: s.design,
 		surcharge: s.surcharge,
 		staleMinutes: s.staleMinutes,
@@ -33,13 +34,20 @@ export const load: PageServerLoad = async () => {
 
 export const actions: Actions = {
 	...fileActions,
+	bringBack: async ({ request }) => {
+		const f = await request.formData();
+		return act(async () => {
+			const c = await restoreCopy(field(f, 'id'));
+			return { message: `${c.name} is back to how it was.` };
+		});
+	},
 	link: async ({ request }) => {
 		const f = await request.formData();
 		return act(() => {
 			const links = { ...readSettings().links };
 			const sym = cleanSymbol(field(f, 'symbol'));
 			const to = cleanSymbol(field(f, 'to'));
-			if (to && !priceBook()?.rows.has(to)) throw new UserError(`${to} isn't in your price sheet.`);
+			if (to && !priceBook()?.rows.has(to)) throw new UserError(`${to} isn't in your price file.`);
 			if (to) links[sym] = to;
 			else delete links[sym];
 			saveSettings({ links });

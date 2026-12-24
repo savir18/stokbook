@@ -1,15 +1,15 @@
 // Shared by the setup and settings pages: the two files, their columns, and choosing them.
 import path from 'node:path';
 import { act, field } from './act.ts';
-import { chooseFile, fieldsOf, makeStarters, setColumns, slotInfo, UserError, trades, priceBook, type Kind } from './data.ts';
-import { readSettings } from './settings.ts';
+import { chooseFile, fieldsOf, makeStarters, refresh, setColumns, slotInfo, UserError, trades, priceBook, type Kind } from './data.ts';
+import { readSettings, saveSettings } from './settings.ts';
 
 const kindOf = (f: FormData): Kind => (field(f, 'kind') === 'prices' ? 'prices' : 'list');
 export function filesView() {
 	const s = readSettings();
 	const view = (kind: Kind) => {
-		const { info, error } = slotInfo(kind);
-		const src = s[kind];
+		const src = kind === 'prices' && s.priceFrom === 'internet' ? null : s[kind];
+		const { info, error } = src ? slotInfo(kind) : { info: null, error: null };
 		return {
 			kind,
 			path: src?.path ?? '',
@@ -22,10 +22,10 @@ export function filesView() {
 			map: Object.fromEntries(Object.entries(info?.map ?? {}).map(([f, i]) => [f, info!.keys[i]])) as Record<string, string>,
 			fields: fieldsOf(kind),
 			count: kind === 'list' ? trades().length : (priceBook()?.rows.size ?? 0),
-			layout: kind === 'prices' ? (priceBook()?.layout ?? null) : null
+			layout: kind === 'prices' && src ? (priceBook()?.layout ?? null) : null
 		};
 	};
-	return { list: view('list'), prices: view('prices'), native: !!globalThis.stokbook };
+	return { list: view('list'), prices: view('prices'), native: !!globalThis.stokbook, priceFrom: s.priceFrom, livePrices: s.priceFrom === 'internet' ? (priceBook()?.rows.size ?? 0) : 0, liveError: s.priceFrom === 'internet' ? slotInfo('prices').error : null, liveMissing: s.priceFrom === 'internet' ? (priceBook()?.missing ?? []) : [] };
 }
 export type FileView = ReturnType<typeof filesView>['list'];
 
@@ -36,7 +36,7 @@ export const fileActions = {
 			const kind = kindOf(f);
 			let file = field(f, 'path');
 			if (field(f, 'browse') && globalThis.stokbook) {
-				const picked = await globalThis.stokbook.pickFile(kind === 'list' ? 'Choose your stock list' : 'Choose your price sheet');
+				const picked = await globalThis.stokbook.pickFile(kind === 'list' ? 'Choose your stock list' : 'Choose your price file');
 				if (!picked) return { message: '' };
 				file = picked;
 			}
@@ -63,6 +63,15 @@ export const fileActions = {
 			return { message: 'Columns saved' };
 		});
 	},
+	priceFrom: async ({ request }: { request: Request }) => {
+		const f = await request.formData();
+		return act(async () => {
+			const net = field(f, 'from') === 'internet';
+			saveSettings({ priceFrom: net ? 'internet' : 'file' });
+			await refresh();
+			return { message: net ? 'Prices now come from the internet' : 'Prices now come from your file' };
+		});
+	},
 	starters: async () =>
 		act(async () => {
 			const base = globalThis.stokbook?.documents ?? process.env.STOKBOOK_STARTERS;
@@ -70,7 +79,7 @@ export const fileActions = {
 			const s = await makeStarters(path.join(base, 'Stokbook'));
 			const cur = readSettings();
 			if (!cur.list) await chooseFile('list', s.list);
-			if (!cur.prices) await chooseFile('prices', s.prices);
+			if (!cur.prices && cur.priceFrom === 'file') await chooseFile('prices', s.prices);
 			return { message: `Made in Documents → Stokbook: My stocks.xlsx and Stock prices.xlsx.` };
 		}),
 	open: async ({ request }: { request: Request }) => {

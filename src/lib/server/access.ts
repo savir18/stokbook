@@ -1,6 +1,6 @@
 // Microsoft Access databases (.accdb, .mdb). Reading needs nothing installed: mdb-reader opens the file itself,
 // even while Access has it open. Writing goes through Microsoft's own database engine (it comes with Access),
-// one record at a time inside a transaction, so Access's own rules, indexes and locks are respected.
+// inside one transaction, so either every record is saved or none is, and Access's own rules, indexes and locks are respected.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -50,19 +50,20 @@ export function readAccess(file: string, bytes: Buffer): Table[] {
 
 // ---------- writing ----------
 type Arg = { type: 'text' | 'number' | 'date'; value: string | number };
-export type Order = { file: string; sql: string; args: Arg[] };
+export type Step = { sql: string; args: Arg[] };
+export type Order = { file: string; steps: Step[] };
 export type Answer = { rows?: number; error?: 'provider' | 'sql'; detail?: string };
 const br = (n: string) => {
 	if (/[[\]]/.test(n)) throw new FileError(`The app can't write to "${n}" because of the brackets in its name.`);
 	return `[${n}]`;
 };
 export type Value = { name: string; arg: Arg };
-export const insertSql = (table: string, vals: Value[]): Omit<Order, 'file'> => ({ sql: `INSERT INTO ${br(table)} (${vals.map((v) => br(v.name)).join(', ')}) VALUES (${vals.map(() => '?').join(', ')})`, args: vals.map((v) => v.arg) });
-export const updateSql = (table: string, set: Value[], where: Value): Omit<Order, 'file'> => ({ sql: `UPDATE ${br(table)} SET ${set.map((v) => `${br(v.name)} = ?`).join(', ')} WHERE ${br(where.name)} = ?`, args: [...set.map((v) => v.arg), where.arg] });
-export const deleteSql = (table: string, where: Value): Omit<Order, 'file'> => ({ sql: `DELETE FROM ${br(table)} WHERE ${br(where.name)} = ?`, args: [where.arg] });
+export const insertSql = (table: string, vals: Value[]): Step => ({ sql: `INSERT INTO ${br(table)} (${vals.map((v) => br(v.name)).join(', ')}) VALUES (${vals.map(() => '?').join(', ')})`, args: vals.map((v) => v.arg) });
+export const updateSql = (table: string, set: Value[], where: Value): Step => ({ sql: `UPDATE ${br(table)} SET ${set.map((v) => `${br(v.name)} = ?`).join(', ')} WHERE ${br(where.name)} = ?`, args: [...set.map((v) => v.arg), where.arg] });
+export const deleteSql = (table: string, where: Value): Step => ({ sql: `DELETE FROM ${br(table)} WHERE ${br(where.name)} = ?`, args: [where.arg] });
 
-// The script never changes: the file, the SQL and the values go in on stdin as data. It saves only if exactly
-// one record was touched. Single quotes only, so nothing needs escaping on the command line.
+// The script never changes: the file, the SQL and the values go in on stdin as data. It saves only if every
+// step touched exactly one record. Single quotes only, so nothing needs escaping on the command line.
 export const SCRIPT = `
 $ErrorActionPreference = 'Stop'
 [Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false
@@ -91,17 +92,21 @@ if ($db -eq $null) {
 }
 try {
   $t = $db.BeginTransaction()
-  $c = $db.CreateCommand()
-  $c.Transaction = $t
-  $c.CommandText = [string]$job.sql
-  foreach ($a in $job.args) {
-    $q = $c.CreateParameter()
-    if ($a.type -eq 'number') { $q.OleDbType = [System.Data.OleDb.OleDbType]::Double; $q.Value = [double]$a.value }
-    elseif ($a.type -eq 'date') { $q.OleDbType = [System.Data.OleDb.OleDbType]::Date; $q.Value = [datetime]::ParseExact([string]$a.value, 'yyyy-MM-dd HH:mm:ss', [System.Globalization.CultureInfo]::InvariantCulture) }
-    else { $q.OleDbType = [System.Data.OleDb.OleDbType]::VarWChar; $q.Value = [string]$a.value }
-    [void]$c.Parameters.Add($q)
+  $n = 1
+  foreach ($s in $job.steps) {
+    $c = $db.CreateCommand()
+    $c.Transaction = $t
+    $c.CommandText = [string]$s.sql
+    foreach ($a in $s.args) {
+      $q = $c.CreateParameter()
+      if ($a.type -eq 'number') { $q.OleDbType = [System.Data.OleDb.OleDbType]::Double; $q.Value = [double]$a.value }
+      elseif ($a.type -eq 'date') { $q.OleDbType = [System.Data.OleDb.OleDbType]::Date; $q.Value = [datetime]::ParseExact([string]$a.value, 'yyyy-MM-dd HH:mm:ss', [System.Globalization.CultureInfo]::InvariantCulture) }
+      else { $q.OleDbType = [System.Data.OleDb.OleDbType]::VarWChar; $q.Value = [string]$a.value }
+      [void]$c.Parameters.Add($q)
+    }
+    $n = $c.ExecuteNonQuery()
+    if ($n -ne 1) { break }
   }
-  $n = $c.ExecuteNonQuery()
   if ($n -eq 1) { $t.Commit() } else { $t.Rollback() }
   @{ rows = $n } | ConvertTo-Json -Compress
 } catch {
@@ -115,7 +120,7 @@ function powershell(exe: string, order: Order): Promise<Answer> {
 		const p = spawn(exe, ['-NoProfile', '-NonInteractive', '-Command', SCRIPT], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
 		let out = '';
 		let err = '';
-		const timer = setTimeout(() => p.kill(), 30_000);
+		const timer = setTimeout(() => p.kill(), 30_000 + order.steps.length * 50);
 		p.stdout.on('data', (d) => (out += d));
 		p.stderr.on('data', (d) => (err += d));
 		p.stdin.on('error', () => {});
@@ -141,9 +146,9 @@ async function runOnWindows(order: Order): Promise<Answer> {
 }
 export const engine = { run: runOnWindows, read: readAccess }; // tests put a stand-in here
 
-export async function changeAccess(file: string, order: Omit<Order, 'file'>, backups: string): Promise<void> {
+export async function changeAccess(file: string, steps: Step[], backups: string): Promise<void> {
 	keepCopy(file, fs.readFileSync(file), backups);
-	const a = await engine.run({ file, ...order });
+	const a = await engine.run({ file, steps });
 	const name = path.basename(file);
 	if (a.error === 'provider') throw new FileError(`Windows has no Access engine the app can use to write to ${name}. Make this change in Access itself; it shows up here by itself. Nothing was changed.`);
 	if (a.error) throw new FileError(`Access didn't accept that change to ${name}: ${(a.detail ?? '').replace(/\s+/g, ' ').slice(0, 250)} Nothing was changed.`);

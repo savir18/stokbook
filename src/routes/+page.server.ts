@@ -1,17 +1,17 @@
 import { redirect } from '@sveltejs/kit';
 import { act, field } from '#lib/server/act.ts';
-import { addTrade, checkTrade, indexQuotes, movers, priceBook, quotesFor, refresh, sheetQuotes, removeTrade, stopsView, today, trades, UserError, writePrice } from '#lib/server/data.ts';
+import { addTrade, checkTrade, editTrade, indexQuotes, movers, priceBook, quotesFor, refresh, sheetQuotes, removeTrade, stopsView, today, trades, UserError, writePrice } from '#lib/server/data.ts';
 import { harvest } from '#lib/harvest.ts';
 import { basicLimit } from '#lib/stocks.ts';
-import { fdInterest, readTaxInputs, returns, saveTaxInput } from '#lib/server/money.ts';
-import { readSettings, readState } from '#lib/server/settings.ts';
+import { fdInterest, openDeposits, readTaxInputs, returns, saveTaxInput } from '#lib/server/money.ts';
+import { hasPrices, readSettings, readState } from '#lib/server/settings.ts';
 import { fyOf, holdings, previewSell, replay, type Side } from '#lib/stocks.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const TABS = ['holdings', 'sell', 'trades', 'tax', 'movers'];
 export const load: PageServerLoad = async ({ url }) => {
 	const s = readSettings();
-	if (!s.list || !s.prices) redirect(303, '/setup');
+	if (!s.list || !hasPrices(s)) redirect(303, '/setup');
 	await refresh();
 	const now = today();
 	const all = trades();
@@ -37,6 +37,8 @@ export const load: PageServerLoad = async ({ url }) => {
 		surcharge: s.surcharge,
 		stops: stopsView(state, (sym) => held.find((h) => h.symbol === sym)?.avg ?? 0),
 		targets: state.targets,
+		groups: state.groups,
+		deposits: tab === 'holdings' ? openDeposits() : 0,
 		indices: indexQuotes(),
 		prices,
 		unpriced: held.filter((h) => !prices[h.symbol]).map((h) => h.symbol),
@@ -80,11 +82,18 @@ export const actions: Actions = {
 			return { sold: true, message: `Sale added to ${row ? `row ${row} of ` : ''}your list: ${t.qty} ${t.symbol}, ${p.gain >= 0 ? 'gain' : 'loss'} of ${rupees(p.gain)}. ${note}`.trim() };
 		});
 	},
+	edit: async ({ request }) => {
+		const f = await request.formData();
+		return act(async () => {
+			const { trade: t, note } = await editTrade(field(f, 'id'), tradeFrom(f, field(f, 'side') === 'sell' ? 'sell' : 'buy'));
+			return { message: note.startsWith('Nothing') ? note : `Corrected in your list: ${t.side} of ${t.qty} ${t.symbol} at ${rupees(t.price)}. ${note}`.trim() };
+		});
+	},
 	remove: async ({ request }) => {
 		const f = await request.formData();
 		return act(async () => {
 			const t = await removeTrade(field(f, 'id'));
-			return { message: `Removed from your list: ${t.side} of ${t.qty} ${t.symbol}. A copy of the file from before is in the backups.` };
+			return { message: `Removed from your list: ${t.side} of ${t.qty} ${t.symbol}. To undo it, bring back the earlier copy in Settings.` };
 		});
 	},
 	taxInput: async ({ request }) => {
@@ -98,7 +107,7 @@ export const actions: Actions = {
 		const f = await request.formData();
 		return act(async () => {
 			const r = await writePrice(field(f, 'symbol'), field(f, 'price'));
-			return { message: `${field(f, 'symbol')} is now ${rupees(r.price)} in your price sheet${r.added ? ' (added as a new row)' : ''}.` };
+			return { message: `${field(f, 'symbol')} is now ${rupees(r.price)} in your price file${r.added ? ' (added as a new row)' : ''}.` };
 		});
 	}
 };

@@ -47,7 +47,7 @@ describe('the orders sent to Access', () => {
 	it('has nothing in the script that a command line could misread', () => expect(SCRIPT).not.toContain('"'));
 	// on Windows: the real PowerShell must accept the script and answer in JSON. Without Access's engine it says so.
 	it.runIf(process.platform === 'win32')('runs in Windows PowerShell', () => {
-		const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', SCRIPT], { input: JSON.stringify({ file: 'C:\\no\\such.accdb', sql: 'DELETE FROM [x] WHERE [ID] = ?', args: [{ type: 'number', value: 1 }] }), encoding: 'utf8' });
+		const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', SCRIPT], { input: JSON.stringify({ file: 'C:\\no\\such.accdb', steps: [{ sql: 'DELETE FROM [x] WHERE [ID] = ?', args: [{ type: 'number', value: 1 }] }] }), encoding: 'utf8' });
 		expect(['provider', 'sql']).toContain(JSON.parse(r.stdout.trim()).error);
 	}, 60_000);
 });
@@ -74,18 +74,22 @@ describe('changing a database', () => {
 			{ name: 'Prices', cols: [c('Symbol', 'text'), c('Last Price', 'number'), c('Prev Close', 'number'), c('Updated', 'date')], data: [{ Symbol: 'TCS', 'Last Price': 3100, 'Prev Close': 3050, Updated: '2026-12-22T10:00:00Z' }] }
 		]);
 		engine.read = (_f, bytes) => (JSON.parse(bytes.toString()) as Db).map((t) => ({ name: t.name, cols: t.cols, rows: [t.cols.map((x) => x.name), ...t.data.map((r) => t.cols.map((x) => (x.type === 'date' && r[x.name] ? new Date(r[x.name] as string) : (r[x.name] ?? ''))))], nums: [0, ...t.data.map((r, i) => (t.cols.some((x) => x.auto) ? Number(r.ID) : i + 1))] }));
-		engine.run = async (o: Order) => {
+		engine.run = async (order: Order) => {
 			if (mode) return mode;
 			const db = load();
+			let rows = 1;
+			for (const o of order.steps) {
 			const names = [...o.sql.matchAll(/\[([^\]]+)\]/g)].map((m) => m[1]);
 			const t = db.find((x) => x.name === names[0])!;
 			const val = (i: number) => (o.args[i].type === 'date' ? `${String(o.args[i].value).replace(' ', 'T')}Z` : o.args[i].value);
-			let rows = 1;
+			rows = 1;
 			if (o.sql.startsWith('INSERT')) t.data.push({ ...(t.cols.some((c) => c.auto) ? { ID: Math.max(0, ...t.data.map((r) => Number(r.ID))) + 1 } : {}), ...Object.fromEntries(names.slice(1).map((n, i) => [n, val(i)])) });
 			else {
 				const hit = t.data.filter((r) => r[names.at(-1)!] === val(o.args.length - 1));
 				rows = hit.length;
 				if (rows === 1) o.sql.startsWith('DELETE') ? t.data.splice(t.data.indexOf(hit[0]), 1) : names.slice(1, -1).forEach((n, i) => (hit[0][n] = val(i)));
+			}
+			if (rows !== 1) return { rows }; // nothing is saved unless every step was right
 			}
 			save(db);
 			return { rows };

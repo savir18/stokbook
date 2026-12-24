@@ -22,9 +22,9 @@
 <svelte:head><title>Important dates · Stokbook</title></svelte:head>
 
 <main class="app-wide mx-auto max-w-6xl px-4 pt-3 pb-10 sm:px-6">
-	<h1 class="mb-4 text-3xl font-semibold tracking-tight">Important dates</h1>
+	<h1 class="mb-4 text-[2rem] leading-tight font-semibold">Important dates</h1>
 	{#if form?.message}<p class="mb-4 rounded-lg border px-3 py-2 text-sm {form.ok ? 'border-signal/40 text-signal' : 'border-warn/40 text-warn'}" role="status">{form.message}</p>{/if}
-	<div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+	<div class="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
 		<div class="min-w-0">
 			<div class="mb-4 flex flex-wrap gap-1.5 text-sm" role="group" aria-label="Show">{#each KINDS as [id, label] (id)}<button onclick={() => (kind = id)} aria-pressed={kind === id} class="rounded-full px-3 py-1 {kind === id ? 'bg-signal/15 font-medium text-signal' : 'text-muted hover:text-ink'}">{label}</button>{/each}</div>
 			{#each groups as [title, list] (title)}

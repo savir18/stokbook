@@ -1,6 +1,6 @@
 import { error } from '@sveltejs/kit';
 import { act, field } from '#lib/server/act.ts';
-import { addTarget, clearStop, quote, refresh, removeTarget, setStop, stopsView, today, trades, UserError } from '#lib/server/data.ts';
+import { addTarget, clearStop, quote, refresh, removeTarget, saveNote, setStop, stopsView, today, trades, UserError, watch } from '#lib/server/data.ts';
 import { readSettings, readState, saveSettings } from '#lib/server/settings.ts';
 import { cleanSymbol, holdings, longTermFrom, replay, stockSummary, withRunning } from '#lib/stocks.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -24,6 +24,10 @@ export const load: PageServerLoad = async ({ params }) => {
 		stop: stopsView(state, () => summary.avgHeld)[symbol] ?? null,
 		targets: state.targets[symbol] ?? [],
 		quote: quote(symbol),
+		note: state.notes[symbol] ?? '',
+		group: state.groups[symbol] ?? '',
+		groupNames: [...new Set(Object.values(state.groups))].sort(),
+		watched: state.watch.includes(symbol),
 		netSymbol: readSettings().netSymbols[symbol] ?? ''
 	};
 };
@@ -46,7 +50,21 @@ export const actions: Actions = {
 		return act(async () => {
 			await refresh();
 			setStop(cleanSymbol(params.symbol), field(f, 'kind'), field(f, 'value'));
-			return { message: 'Stop-loss set. It is checked each time your price sheet is saved.' };
+			return { message: 'Stop-loss set. It is checked each time prices change.' };
+		});
+	},
+	watch: async ({ request, params }) => {
+		const f = await request.formData();
+		return act(() => {
+			const sym = watch(params.symbol, !!field(f, 'on'));
+			return { message: field(f, 'on') ? `${sym} is on your watchlist` : `${sym} is off your watchlist` };
+		});
+	},
+	note: async ({ request, params }) => {
+		const f = await request.formData();
+		return act(() => {
+			saveNote(cleanSymbol(params.symbol), field(f, 'note'), field(f, 'group'));
+			return { message: 'Notes saved' };
 		});
 	},
 	clearStop: ({ params }) =>

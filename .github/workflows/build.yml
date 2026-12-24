@@ -7,8 +7,12 @@ on:
 permissions:
   contents: read
 jobs:
+  # the whole app in a real browser, on both systems
   browser:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-latest, windows-latest] }
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -16,6 +20,21 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
+        env: { SHOTS: shots }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'pages-${{ matrix.os }}', path: shots, if-no-files-found: ignore }
+  # writing to a real Access database, through Microsoft's own engine; kept apart from the job that makes the installer
+  access:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: choco install made2010 --version=2024.4.13 -y --no-progress
+      - run: npx vitest run src/lib/server/access.windows.test.ts
+        env: { STOKBOOK_ACCESS: '1' }
   windows:
     runs-on: windows-latest
     steps:
@@ -26,12 +45,17 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run dist
+      - name: The finished app starts
+        shell: bash
+        run: |
+          STOKBOOK_SMOKE=1 STOKBOOK_DIR="$RUNNER_TEMP/smoke" STOKBOOK_SMOKE_OUT="$RUNNER_TEMP/app.png" timeout 120 dist/win-unpacked/Stokbook.exe | tee "$RUNNER_TEMP/smoke.txt" || true
+          grep -q 'SMOKE ok' "$RUNNER_TEMP/smoke.txt" || { cat "$RUNNER_TEMP/smoke/errors.log"; exit 1; }
       - uses: actions/upload-artifact@v4
         with: { name: Stokbook-Setup, path: dist/Stokbook-Setup-*.exe }
-  # push a tag like v1.0.0 and the installer appears under Releases
+  # push a tag like v1.1.0 and the installer appears under Releases
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [browser, windows]
+    needs: [browser, access, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write

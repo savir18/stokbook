@@ -52,7 +52,7 @@ export async function insightFor(sym: string): Promise<{ readings: Reading[]; ri
 }
 
 // ---------- the whole portfolio ----------
-export type Point = { d: string; value: number; invested: number; index: number | null };
+export type Point = { d: string; value: number; invested: number; index: number | null; booked: number /* gains from sales so far */ };
 /**
  * What your shares were worth each day, against what you had put into them, and what the same rupees on the
  * same days would be worth in the index. A stock joins on the day you bought it (one with no buy date counts
@@ -67,6 +67,7 @@ export function worthOverTime(all: Trade[], closes: Record<string, Close[]>, ind
 	const out: Point[] = [];
 	let held: { symbol: string; qty: number; invested: number }[] = [];
 	let done = 0;
+	let booked = 0;
 	let units = 0;
 	let ix = 0;
 	let level = 0;
@@ -77,7 +78,9 @@ export function worthOverTime(all: Trade[], closes: Record<string, Close[]>, ind
 		const before = done;
 		while (done < list.length && list[done].date <= d) done++;
 		if (done !== before) {
-			held = holdings(replay(list.slice(0, done)), d);
+			const book = replay(list.slice(0, done));
+			held = holdings(book, d);
+			booked = book.realized.reduce((s, r) => s + r.gain, 0);
 			// each rupee in or out buys or sells the index at that day's level
 			if (index.length) for (const t of list.slice(before, done)) units += ((t.side === 'buy' ? 1 : -1) * t.qty * t.price) / levelOn(t.date);
 		}
@@ -89,7 +92,7 @@ export function worthOverTime(all: Trade[], closes: Record<string, Close[]>, ind
 		if (d < from || (!held.length && !out.length)) continue;
 		// before a stock's first known price it is worth what it cost, so the line doesn't jump
 		const value = held.reduce((sum, h) => sum + (last[h.symbol] ? last[h.symbol] * h.qty : h.invested), 0);
-		out.push({ d, value: Math.round(value), invested: Math.round(held.reduce((s, h) => s + h.invested, 0)), index: level ? Math.round(units * level) : null });
+		out.push({ d, value: Math.round(value), invested: Math.round(held.reduce((s, h) => s + h.invested, 0)), index: level ? Math.round(units * level) : null, booked: Math.round(booked) });
 	}
 	return out;
 }
@@ -114,6 +117,29 @@ export async function portfolioChart(range: Range) {
 	// comparing with the index is only fair when it covers all the buying
 	const fair = index.length > 0 && index[0].d <= addDays(oldest, 31) && all.every((t) => t.date);
 	return { points: points.map((p) => ({ ...p, index: fair ? p.index : null })), missing: Object.keys(drawn).filter((s) => !closes[s]) };
+}
+
+export type Month = { m: string; gain: number; pct: number | null };
+/** What each month brought: the change in what you hold, plus gains booked, without money you put in or took out. */
+export function byMonth(points: Point[], fromStart: boolean): Month[] {
+	const last = new Map<string, Point>();
+	for (const p of points) last.set(p.d.slice(0, 7), p);
+	const profit = (p: Point) => p.value - p.invested + p.booked;
+	const months = [...last];
+	return months.flatMap(([m, p], i) => {
+		// the first month only counts if the lines begin with your first buy; otherwise its start isn't known
+		if (!i && !fromStart) return [];
+		const was = i ? months[i - 1][1] : null;
+		const base = (was?.value ?? 0) + Math.max(0, p.invested - (was?.invested ?? 0));
+		const gain = Math.round(profit(p) - (was ? profit(was) : 0));
+		return [{ m, gain, pct: base > 0 ? gain / base : null }];
+	});
+}
+export async function months(): Promise<{ months: Month[]; missing: string[] }> {
+	const { points, missing } = await portfolioChart('3y');
+	const oldest = trades().filter((t) => t.date && !missing.includes(t.symbol)).map((t) => t.date).sort()[0] ?? '';
+	const undated = trades().some((t) => !t.date);
+	return { months: byMonth(points, !undated && !!points.length && oldest >= addDays(today(), -1090)), missing };
 }
 
 export type Summary = { rate: number | null; rateLeftOut: string[]; mix: Risk | null; mixLeftOut: string[] };

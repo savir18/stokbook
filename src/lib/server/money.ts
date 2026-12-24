@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { dueReminders, inWords, nextOf, upcoming, type Item, type OwnDate } from '../dates.ts';
-import { addDays, addMonths, daysBetween, interestInYear, maturityAmount, type Fd, type Payout } from '../fd.ts';
+import { addDays, addMonths, daysBetween, interestInYear, maturityAmount, valueOn, type Fd, type Payout } from '../fd.ts';
 import { fyOf, holdings, parseNumber, replay, taxYears, type Regime, type YearInput } from '../stocks.ts';
 import { today, trades, UserError, type Alert } from './data.ts';
 import { dataDir, readJson, readSettings, readState, saveState, writeJson } from './settings.ts';
@@ -148,4 +148,6 @@ export function dateAlerts(now = Date.now()): Alert[] {
 	const out = due.map(({ item }) => ({ title: `${item.title} ${inWords(item.days)}`, body: item.detail, page: item.page }));
 	return out.length > 3 ? [{ title: `${out.length} dates to look at`, body: out.map((o) => o.title).join('. ').slice(0, 400), page: '/dates' }] : out;
 }
+/** What your open deposits are worth today, with the interest so far. */
+export const openDeposits = () => Math.round(readFds().filter((f) => f.status === 'open').reduce((sum, f) => sum + valueOn(f, today()), 0));
 export { maturityAmount };

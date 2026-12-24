@@ -3,6 +3,7 @@
 	import { enhance } from '$app/forms';
 	import { tick } from 'svelte';
 	import { estimate, type Fd } from '#lib/fd.ts';
+	import Figures from '#lib/components/Figures.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -55,17 +56,18 @@
 
 <main class="app-wide mx-auto max-w-6xl px-4 pt-3 pb-10 sm:px-6">
 	<header class="mb-4 flex items-center gap-3">
-		<h1 class="mr-auto text-3xl font-semibold tracking-tight">Fixed deposits</h1>
+		<h1 class="mr-auto text-[2rem] leading-tight font-semibold">Fixed deposits</h1>
 		<button onclick={() => show('add')} class="rounded-lg bg-signal px-4 py-2 text-sm font-medium text-night">Add a deposit</button>
 	</header>
 	{#if form?.message}<p class="mb-4 rounded-lg border px-3 py-2 text-sm {form.ok ? 'border-signal/40 text-signal' : 'border-warn/40 text-warn'}" role="status">{form.message}</p>{/if}
 
 	{#if open.length}
-		<section class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Totals">
-			{#each [['Deposited', inr(sum('amount')), `${open.length} open`], ['Worth today', inr(sum('now')), 'With interest so far'], ['At maturity', inr(sum('gets')), 'All of them together'], [`Interest in FY ${data.fy}`, inr(data.fds.reduce((s, x) => s + x.thisYear, 0)), 'Taxed at your slab rate']] as [label, value, hint] (label)}
-				<div class="rounded-xl border border-line bg-panel p-3.5"><p class="text-xs text-muted">{label}</p><p class="mt-0.5 text-xl font-semibold tabular-nums">{value}</p><p class="mt-0.5 text-[0.7rem] text-muted">{hint}</p></div>
-			{/each}
-		</section>
+		<div class="mb-5"><Figures label="Totals" items={[
+			{ name: 'Deposited', value: inr(sum('amount')), hint: `${open.length} open` },
+			{ name: 'Worth today', value: inr(sum('now')), hint: 'With interest so far' },
+			{ name: 'At maturity', value: inr(sum('gets')), hint: 'All of them together' },
+			{ name: `Interest in FY ${data.fy}`, value: inr(data.fds.reduce((s, x) => s + x.thisYear, 0)), hint: 'Taxed at your slab rate' }
+		]} /></div>
 	{/if}
 
 	{#if mode}

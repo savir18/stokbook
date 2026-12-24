@@ -274,19 +274,21 @@
 	});
 </script>
 
-<div class="rounded-xl border border-line bg-panel p-4">
+<div class="sheet p-4">
 	<div class="mb-3 flex flex-wrap items-end justify-between gap-3">
 		<div>
-			<p class="text-2xl font-semibold tabular-nums">{livePrice ?? last ? inr(livePrice ?? last) : '—'}</p>
-			{#if candles.length}<p class="text-sm tabular-nums {pct >= 0 ? 'text-green-500' : 'text-red-500'}">{pct >= 0 ? '+' : ''}{pct.toFixed(2)}% {range === '1d' ? 'today' : `over ${RANGES.find((r) => r[0] === range)?.[1].toLowerCase()}`} · range {inr(lo)}–{inr(hi)}</p>{/if}
+			<p class="font-serif text-2xl font-semibold tabular-nums">{livePrice ?? last ? inr(livePrice ?? last) : '—'}</p>
+			{#if candles.length}<p class="text-sm tabular-nums {pct >= 0 ? 'text-green-500' : 'text-red-500'}">{pct >= 0 ? '+' : ''}{pct.toFixed(2)}% {range === '1d' ? 'today' : `over ${RANGES.find((r) => r[0] === range)?.[1].toLowerCase()}`}, between {inr(lo)} and {inr(hi)}</p>{/if}
 		</div>
 		<div class="flex flex-wrap gap-2 text-xs">
-			<div class="flex flex-wrap rounded-2xl border border-line p-0.5" role="group" aria-label="Time range">
-				{#each RANGES as [id, label] (id)}<button onclick={() => (range = id)} aria-pressed={range === id} class="rounded-full px-2.5 py-1 {range === id ? 'bg-signal/15 font-medium text-signal' : 'text-muted hover:text-ink'}">{label}</button>{/each}
+			<div class="flex flex-wrap rounded-lg border border-line p-0.5" role="group" aria-label="Time range">
+				{#each RANGES as [id, label] (id)}<button onclick={() => (range = id)} aria-pressed={range === id} class="rounded-md px-2.5 py-1 {range === id ? 'bg-signal/15 font-medium text-signal' : 'text-muted hover:text-ink'}">{label}</button>{/each}
 			</div>
-			<div class="flex flex-wrap rounded-2xl border border-line p-0.5" role="group" aria-label="Chart type">
-				{#each KINDS as [id, label] (id)}<button onclick={() => (kind = id)} aria-pressed={kind === id} class="rounded-full px-2.5 py-1 {kind === id ? 'bg-signal/15 font-medium text-signal' : 'text-muted hover:text-ink'}">{label}</button>{/each}
+			<div class="flex flex-wrap rounded-lg border border-line p-0.5" role="group" aria-label="Chart type">
+				{#each KINDS as [id, label] (id)}<button onclick={() => (kind = id)} aria-pressed={kind === id} class="rounded-md px-2.5 py-1 {kind === id ? 'bg-signal/15 font-medium text-signal' : 'text-muted hover:text-ink'}">{label}</button>{/each}
 			</div>
+		</div>
+		<div class="flex w-full flex-wrap gap-x-4 gap-y-1.5 text-xs">
 			{#if hasVolume}<label class="flex items-center gap-1 text-muted"><input type="checkbox" bind:checked={showVolume} /> Volume</label>{/if}
 			{#if !intraday}{#each MAS as [n, color] (n)}{#if candles.length > n}<label class="flex items-center gap-1 text-muted"><input type="checkbox" checked={averages.includes(n)} onchange={() => (averages = averages.includes(n) ? averages.filter((x) => x !== n) : [...averages, n])} /><span class="inline-block w-3 border-t-2" style="border-color:{color}" aria-hidden="true"></span>{n}-{range === '5y' ? 'week' : range === 'max' ? 'month' : 'day'} average</label>{/if}{/each}{/if}
 			{#if candles.length > 20}
@@ -301,10 +303,10 @@
 	<div class="relative {pane === 'none' ? 'h-80 xl:h-[26rem]' : 'h-[26rem] xl:h-[32rem]'}">
 		<div bind:this={el} class="absolute inset-0" aria-label="Price chart for {symbol}" role="img"></div>
 		{#if loading}<p class="absolute inset-0 grid place-items-center text-sm text-muted">Loading prices…</p>{/if}
-		{#if !loading && !error && candles.length < 2}<p class="pointer-events-none absolute inset-x-0 top-2 px-6 text-center text-sm text-muted">{candles.length ? 'One point so far.' : 'No prices for this range yet.'} The chart grows each time your price sheet is saved.</p>{/if}
+		{#if !loading && !error && candles.length < 2}<p class="pointer-events-none absolute inset-x-0 top-2 px-6 text-center text-sm text-muted">{candles.length ? 'One point so far.' : 'No prices for this range yet.'} The chart grows as prices come in.</p>{/if}
 		{#if error}<p class="absolute inset-0 grid place-items-center px-6 text-center text-sm text-warn">{error}</p>{/if}
 	</div>
-	{#if note}<p class="mt-2 text-xs text-soon" role="status">{note}{source === 'sheet' ? ' Showing the prices your own sheet has had.' : ''}</p>{/if}
+	{#if note}<p class="mt-2 text-xs text-soon" role="status">{note}{source === 'sheet' ? ' Showing the prices the app has seen itself.' : ''}</p>{/if}
 	<!-- what the colours mean -->
 	<ul class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted" aria-label="Chart key">
 		{#if showTrades && trades.length}

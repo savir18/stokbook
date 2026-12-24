@@ -8,20 +8,19 @@ export type OwnDate = { id: string; title: string; date: string; repeat: 'no' | 
 export type Kind = 'tax' | 'fd' | 'stock' | 'market' | 'own';
 export type Item = { key: string; kind: Kind; title: string; detail: string; date: string; days: number; remind: number; page: string; ownId?: string };
 
-// Christmas 2026 is on NSE's 2026 list. NSE had not published its 2027 list when this was written (Dec 2026),
-// so 2027 is the expected list and says so. Republic Day is a trading holiday every year.
+// NSE's own lists: circular NSE/CMTR/78111 of 22 December 2026 for 2027. A day marked false would be a guess, and says so.
 export const HOLIDAYS: [day: string, name: string, sure: boolean][] = [
 	['2026-12-25', 'Christmas', true],
 	['2027-01-26', 'Republic Day', true],
-	['2027-03-10', 'Id-ul-Fitr', false],
-	['2027-03-22', 'Holi', false],
-	['2027-03-26', 'Good Friday', false],
-	['2027-04-14', 'Dr Ambedkar Jayanti', false],
-	['2027-04-15', 'Ram Navami', false],
-	['2027-04-19', 'Mahavir Jayanti', false],
-	['2027-05-17', 'Bakri Id', false],
-	['2027-06-15', 'Muharram', false],
-	['2027-10-29', 'Diwali', false]
+	['2027-03-10', 'Id-ul-Fitr', true],
+	['2027-03-22', 'Holi', true],
+	['2027-03-26', 'Good Friday', true],
+	['2027-04-14', 'Dr Ambedkar Jayanti', true],
+	['2027-04-15', 'Ram Navami', true],
+	['2027-04-19', 'Mahavir Jayanti', true],
+	['2027-05-17', 'Bakri Id', true],
+	['2027-06-16', 'Muharram', true],
+	['2027-10-29', 'Diwali Laxmi Pujan', true]
 ];
 export const isHoliday = (day: string) => HOLIDAYS.some(([d, , sure]) => sure && d === day);
 

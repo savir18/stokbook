@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { enhance } from '$app/forms';
 	import FileCard from '#lib/components/FileCard.svelte';
+	import PriceSource from '#lib/components/PriceSource.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -25,39 +26,48 @@
 		<legend class="mb-1.5 text-muted">{label}</legend>
 		<div class="flex flex-wrap gap-1.5">
 			{#each options as [value, text] (value)}
-				<label class="cursor-pointer"><input type="radio" {name} {value} checked={look[name] === value} onchange={() => (look = { ...look, [name]: value })} class="peer sr-only" /><span class="block rounded-full bg-line px-3 py-1 text-muted peer-checked:bg-signal peer-checked:text-night peer-focus-visible:ring-2 peer-focus-visible:ring-signal">{text}</span></label>
+				<label class="cursor-pointer"><input type="radio" {name} {value} checked={look[name] === value} onchange={() => (look = { ...look, [name]: value })} class="peer sr-only" /><span class="block rounded-lg bg-line px-3 py-1.5 text-muted peer-checked:bg-signal peer-checked:text-night peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-signal">{text}</span></label>
 			{/each}
 		</div>
 	</fieldset>
 {/snippet}
 
 <main class="app-wide mx-auto max-w-6xl px-4 pt-5 pb-10 sm:px-6">
-	<h1 class="mb-5 text-3xl font-semibold tracking-tight">Settings</h1>
+	<h1 class="mb-5 text-[2rem] leading-tight font-semibold">Settings</h1>
 	{#if form?.message}<p class="mb-4 rounded-lg border px-3 py-2 text-sm {form.ok ? 'border-signal/40 text-signal' : 'border-warn/40 text-warn'}" role="status">{form.message}</p>{/if}
 
 	<h2 class="mb-3 text-lg font-semibold">Your files</h2>
 	<div class="mb-8 grid items-start gap-4 xl:grid-cols-2">
 		<FileCard file={data.files.list} native={data.files.native} title="Your stock list" hint="The stocks you own: name, quantity and what you paid." />
-		<FileCard file={data.files.prices} native={data.files.native} title="Your share prices" hint="Each stock with its price." />
+		<PriceSource files={data.files} />
 		{#if data.links.length && data.priceNames.length}
 			<section class={card}>
-				<h3 class="font-semibold">Stocks named differently in the two files</h3>
-				<p class="mb-3 text-muted">These have no price under the name in your list. Pick the matching name in the price sheet.</p>
+				<h3 class="font-serif text-lg font-semibold">Stocks named differently in the two files</h3>
+				<p class="mb-3 text-muted">These have no price under the name in your list. Pick the matching name in the price file.</p>
 				<ul class="space-y-2">
 					{#each data.links as l (l.symbol)}
 						<li><form method="POST" action="?/link" use:enhance={keep} class="flex items-center gap-2">
 							<input type="hidden" name="symbol" value={l.symbol} />
 							<span class="min-w-0 flex-1 truncate font-medium" title={l.symbol}>{l.symbol}</span>
-							<select name="to" class="{input} max-w-56" aria-label="Name in the price sheet for {l.symbol}" onchange={(e) => e.currentTarget.form?.requestSubmit()}><option value="">Not linked</option>{#each data.priceNames as n (n)}<option selected={n === l.to}>{n}</option>{/each}</select>
+							<select name="to" class="{input} max-w-56" aria-label="Name in the price file for {l.symbol}" onchange={(e) => e.currentTarget.form?.requestSubmit()}><option value="">Not linked</option>{#each data.priceNames as n (n)}<option selected={n === l.to}>{n}</option>{/each}</select>
 						</form></li>
 					{/each}
 				</ul>
 			</section>
 		{/if}
-		<p class="self-center text-xs text-muted">A copy of each file is kept before every change , in {data.dataDir}, in the backups folder.</p>
+		{#if data.copies.length}
+			<section class={card}>
+				<h3 class="font-serif text-lg font-semibold">Earlier copies</h3>
+				<p class="mb-3 text-muted">Kept before each change the app makes. Bringing one back replaces the file; how it is now is kept too, so you can undo that as well.</p>
+				<ul class="max-h-56 divide-y divide-line/70 overflow-auto border-y border-line">
+					{#each data.copies as c (c.id)}<li class="flex items-center gap-3 py-1.5"><span class="min-w-0 flex-1 truncate">{c.name}</span><span class="text-muted tabular-nums">{new Date(c.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span><form method="POST" action="?/bringBack" use:enhance={keep} onsubmit={(e) => !confirm(`Put ${c.name} back to how it was then? Anything added to it since goes, but is kept as a copy.`) && e.preventDefault()}><input type="hidden" name="id" value={c.id} /><button class="text-signal hover:underline">Bring back</button></form></li>{/each}
+				</ul>
+				<p class="mt-2 text-xs break-all text-muted">In {data.dataDir}, in the backups folder.</p>
+			</section>
+		{/if}
 	</div>
 
-	<div class="grid items-start gap-4 xl:grid-cols-2">
+	<div class="gap-4 xl:columns-2 [&>*]:mb-4 [&>*]:break-inside-avoid">
 		<form method="POST" action="?/design" use:enhance={keep} class="{card} space-y-4">
 			<h2 class="text-lg font-semibold">Look</h2>
 			{@render pills('theme', 'Theme', [['light', 'Light'], ['dark', 'Dark'], ['system', 'Follow Windows']])}
@@ -65,7 +75,6 @@
 			<div class="flex justify-end"><button class={save}>Save look</button></div>
 		</form>
 
-		<div class="space-y-4">
 			<form method="POST" action="?/alerts" use:enhance={keep} class="{card} space-y-3">
 				<h2 class="text-lg font-semibold">Alerts and tax</h2>
 				<p class="text-muted">Stop-losses and targets are checked every time your prices change, while the app is open or in the tray.</p>
@@ -79,7 +88,7 @@
 			</form>
 			<form method="POST" action="?/charts" use:enhance={keep} class="{card} space-y-3">
 				<h2 class="text-lg font-semibold">Charts</h2>
-				<label class="flex items-start gap-2"><input type="checkbox" name="onlineCharts" value="1" checked={data.onlineCharts} class="mt-1" /><span>Get past prices from the internet<span class="block text-muted">From Yahoo Finance, free. Only the stock's symbol is sent. Today's prices, gains and alerts always come from your sheet.</span></span></label>
+				<label class="flex items-start gap-2"><input type="checkbox" name="onlineCharts" value="1" checked={data.onlineCharts} class="mt-1" /><span>Get past prices from the internet<span class="block text-muted">From Yahoo Finance, free. Only the stock's symbol is sent. Today's prices have their own choice, above.</span></span></label>
 				<div class="flex justify-end"><button class={save}>Save</button></div>
 			</form>
 			<form method="POST" action="?/login" use:enhance={() => ({ update }) => update({ reset: true })} class="{card} space-y-3">
@@ -107,6 +116,5 @@
 			<section class="px-1 text-xs text-muted">
 				<p>Stokbook {data.version}. Not investment or tax advice. Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" class="underline">TradingView</a> Lightweight Charts™, indicators by trading-signals, past prices from Yahoo Finance.</p>
 			</section>
-		</div>
 	</div>
 </main>

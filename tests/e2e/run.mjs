@@ -121,6 +121,72 @@ try {
 		assert.equal((await cells(list)).getCell('A13').value ?? null, null);
 		assert.equal((await cells(list)).getCell('A14').value, 'ITC');
 	});
+	await step('correcting a trade, and bringing back an earlier copy', async () => {
+		await page.locator('tr', { hasText: 'SUNPHARMA' }).locator('text=Edit').click();
+		await page.fill('form[action="?/edit"] [name=qty]', '22');
+		await page.click('form[action="?/edit"] button:text-is("Save")');
+		await has(/Corrected in your list: buy of 22 SUNPHARMA/);
+		assert.equal((await cells(list)).getCell('D7').value, 22);
+		await shot('17-trades-edit');
+		await page.goto(`${base}/settings`);
+		await page.locator('li', { hasText: 'My stocks.xlsx' }).first().locator('text=Bring back').click();
+		await has(/My stocks\.xlsx is back to how it was/);
+		assert.equal((await cells(list)).getCell('D7').value, 20);
+	});
+	await step('importing a broker file adds only what is missing', async () => {
+		await page.goto(`${base}/import`);
+		const f = path.join(dir, 'tradebook.csv');
+		fs.writeFileSync(f, 'symbol,isin,trade_date,exchange,segment,series,trade_type,auction,quantity,price,trade_id,order_id,order_execution_time\nTCS,X,2024-02-12,NSE,EQ,EQ,buy,false,12,2050,1,1,2024-02-12T10:00:00\nWIPRO,X,2026-08-03,NSE,EQ,EQ,buy,false,30,230,2,2,2026-08-03T10:00:00\nWIPRO,X,2026-08-03,NSE,EQ,EQ,buy,false,10,234,3,2,2026-08-03T10:00:01\nNIFTY26AUGFUT,X,2026-08-03,NSE,FO,,buy,false,75,24000,4,3,2026-08-03T10:00:01\n');
+		await page.setInputFiles('input[type=file]', path.join(dir, 'Stock prices.xlsx'));
+		await has(/doesn't look like a trade history/);
+		await page.setInputFiles('input[type=file]', f);
+		await has(/2 trades in shares\. 1 already in your list\. 1 F&O/);
+		await has(/3 Aug 2026 WIPRO ?new to your list Buy 40 ₹231\.00/);
+		await shot('18-import');
+		await page.click('text=Add 1 to your list');
+		await has(/Added 1 trade to your list/);
+		const ws = await cells(list);
+		assert.deepEqual([ws.getCell('A15').value, ws.getCell('D15').value, ws.getCell('E15').value], ['WIPRO', 40, 231]);
+		await page.setInputFiles('input[type=file]', f);
+		await has(/already has every trade in this file/);
+	});
+	await step('watchlist and planning a buy', async () => {
+		await page.goto(`${base}/watchlist`);
+		for (const s of ['titan', 'LT']) { await page.fill('[name=symbol]', s); await page.click('button:text-is("Watch")'); await has(new RegExp(`Watching ${s.toUpperCase()}`)); }
+		await has(/TITAN .*₹3,460\.10/);
+		await page.locator('tr', { hasText: 'TITAN' }).locator('text=Plan a buy').click();
+		await page.waitForURL('**/plan?sym=TITAN');
+		await page.waitForTimeout(300);
+		await page.click('text=What I could lose');
+		await page.fill('input[placeholder="e.g. 2,000"]', '2,000');
+		await has(/needs a stop-loss/);
+		const f = page.locator('label', { hasText: 'Stop-loss' }).locator('input');
+		await f.fill('3300');
+		await page.locator('label', { hasText: 'Sell target' }).locator('input').fill('3900');
+		await has(/Buy 12 shares of TITAN It costs ₹41,521/);
+		await has(/2\.7× what you could lose/);
+		await shot('19-plan');
+		await page.click('text=Remind me at these prices');
+		await has(/Set for TITAN: stop-loss ₹3300 and sell target ₹3900/);
+		await page.click('text=I bought it: add the trade');
+		await page.waitForURL('**/?tab=trades&**');
+		assert.equal(await page.inputValue('form[action="?/buy"] [name=qty]'), '12');
+		await page.goto(`${base}/watchlist`);
+		await has(/Sell ₹3,900\.00/);
+		await shot('20-watchlist');
+	});
+	await step('notes and groups', async () => {
+		for (const [s, g] of [['INFY', 'IT'], ['TCS', 'it'], ['HDFCBANK', 'Banks']]) {
+			await page.goto(`${base}/stock/${s}`);
+			await page.fill('[name=note]', `Why I hold ${s}`);
+			await page.fill('[name=group]', g);
+			await page.click('text=Save notes');
+			await has(/Notes saved/);
+		}
+		await page.goto(`${base}/charts`);
+		await page.click('text=By group');
+		await has(/IT ₹[\d,]+ \d+%/);
+	});
 	await step('a stock page: every chart kind, overlays, target, stop-loss', async () => {
 		await page.goto(`${base}/stock/TCS`);
 		await page.waitForSelector('main canvas');
@@ -156,7 +222,7 @@ try {
 		await page.locator('tr', { hasText: 'ITC' }).locator('button[title^="Type a price"]').click();
 		await page.fill('[aria-label="Price of ITC"]', '301.5');
 		await page.click('button:text-is("Save")');
-		await has(/ITC is now ₹301\.5 in your price sheet/);
+		await has(/ITC is now ₹301\.5 in your price file/);
 		assert.equal((await cells(prices)).getCell('B6').value, 301.5);
 	});
 	await step('the tax return', async () => {
@@ -175,6 +241,7 @@ try {
 		await page.goto(`${base}/charts`);
 		await has(/Your yearly return [+−]\d/);
 		await has(/Same money in the Nifty 50/);
+		await has(/Month by month .* 2026 [+−]?₹/);
 		await page.locator('[aria-label="Time range"]').first().locator('text=3 years').click();
 		await page.waitForTimeout(500);
 		await page.fill('[aria-label="Add a stock to compare"]', 'NIFTY 50');
@@ -182,10 +249,20 @@ try {
 		await page.waitForTimeout(500);
 		await shot('08-charts');
 	});
+	await step('the statement prints without the menus', async () => {
+		await page.goto(`${base}/statement`);
+		await has(/Statement of investments/);
+		await has(/Shares sold in FY 2026-27/);
+		await shot('21-statement');
+		await page.emulateMedia({ media: 'print' });
+		assert.equal(await page.locator('.app-sidebar').isVisible(), false);
+		if (shots) await page.pdf({ path: path.join(shots, 'statement.pdf'), preferCSSPageSize: true });
+		await page.emulateMedia({ media: 'screen' });
+	});
 	await step('market today', async () => {
 		await page.goto(`${base}/?tab=movers`);
-		await has(/Biggest gainers/);
-		await has(/Everything in your price sheet/);
+		await has(/Other gainers/);
+		await has(/Everything in your price file/);
 		await page.click('th >> text=Price');
 		await page.fill('[aria-label="Find a stock"]', 'zzz');
 		await has(/Nothing matches/);
@@ -280,7 +357,7 @@ try {
 		await page.goto(`${base}/stock/RELIANCE`);
 		await has(/No trades in RELIANCE/);
 		await page.goto(`${base}/stock/NOSUCH`);
-		await has(/Not in your price sheet/);
+		await has(/Not in your price file/);
 		await has(/no stock called NOSUCH\.NS/);
 	});
 	await step('a broken file is explained and the last figures stay', async () => {
@@ -293,9 +370,26 @@ try {
 		await page.waitForTimeout(3500);
 		assert.ok(!/couldn't be read/.test(await text('body')));
 	});
+	await step('prices from the internet instead of a file, and back', async () => {
+		await page.goto(`${base}/settings`);
+		await page.click('text=Get prices from the internet');
+		await has(/Prices now come from the internet/);
+		await has(/\d+ prices found/);
+		await page.goto(base);
+		await has(/from Yahoo Finance/, 'body');
+		await has(/NIFTY 50 25,120/);
+		await has(/TCS TCS Limited, IT 16 ₹2,232\.13 ₹2,507\.40/);
+		assert.equal(await page.locator('button[title^="Type a price"]').count(), 0);
+		await shot('22-live');
+		await page.goto(`${base}/settings`);
+		await page.click('text=Use my own price file instead');
+		await has(/Prices now come from your file/);
+		await page.goto(base);
+		await has(/from Stock prices\.xlsx/, 'body');
+	});
 	await step('narrow window', async () => {
 		await page.setViewportSize({ width: 460, height: 800 });
-		for (const p of ['/', '/charts', '/?tab=tax', '/deposits', '/dates', '/settings', '/stock/TCS', '/?tab=movers']) {
+		for (const p of ['/', '/charts', '/?tab=tax', '/deposits', '/dates', '/settings', '/stock/TCS', '/?tab=movers', '/?tab=trades', '/?tab=sell', '/watchlist', '/plan', '/import', '/statement']) {
 			await page.goto(base + p);
 			await page.waitForTimeout(200);
 			const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);

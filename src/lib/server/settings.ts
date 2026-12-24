@@ -31,7 +31,8 @@ export type Source = { path: string; sheet: string | null; map: Record<string, s
 export type Settings = {
 	list: Source | null;
 	prices: Source | null;
-	links: Record<string, string>; // a name in your list → its name in the price sheet
+	priceFrom: 'file' | 'internet'; // your price file, or (your choice) current prices from the internet
+	links: Record<string, string>; // a name in your list → its name in the price file
 	blankSide: Side | null; // set to 'buy' once the app adds a Type column to a list that had none
 	onlineCharts: boolean; // fetch past prices for charts
 	netSymbols: Record<string, string>; // a stock → its symbol on the price site, when it isn't SYMBOL.NS
@@ -59,6 +60,7 @@ export function readSettings(): Settings {
 	return {
 		list: source(r.list),
 		prices: source(r.prices),
+		priceFrom: r.priceFrom === 'internet' ? 'internet' : 'file',
 		links: r.links && typeof r.links === 'object' ? r.links : {},
 		blankSide: r.blankSide === 'buy' ? 'buy' : null,
 		onlineCharts: r.onlineCharts !== false,
@@ -77,6 +79,8 @@ export function saveSettings(patch: Partial<Settings>): Settings {
 	writeJson('settings.json', next);
 	return readSettings();
 }
+/** Is there somewhere to get prices from? */
+export const hasPrices = (s: Settings) => s.priceFrom === 'internet' || !!s.prices;
 export const designAttrs = (d: Design) => `data-theme="${d.theme}" data-size="${d.textSize}"`;
 
 // ---------- login ----------
@@ -108,6 +112,6 @@ export function checkLogin(user: string, pass: string): boolean {
 }
 
 // ---------- stop-losses, targets and what was already said ----------
-export type State = { stops: Record<string, Stop>; targets: Record<string, Target[]>; staleDay: string; summaryDay: string; told: string[] /* date reminders already given */ };
-export const readState = (): State => ({ stops: {}, targets: {}, staleDay: '', summaryDay: '', told: [], ...readJson<Partial<State>>('state.json', {}) });
+export type State = { stops: Record<string, Stop>; targets: Record<string, Target[]>; staleDay: string; summaryDay: string; told: string[] /* date reminders already given */; watch: string[]; notes: Record<string, string>; groups: Record<string, string> };
+export const readState = (): State => ({ stops: {}, targets: {}, staleDay: '', summaryDay: '', told: [], watch: [], notes: {}, groups: {}, ...readJson<Partial<State>>('state.json', {}) });
 export const saveState = (s: State) => writeJson('state.json', s);

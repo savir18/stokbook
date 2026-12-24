@@ -3,14 +3,11 @@
 	// what your sales booked, targets to sell or buy more, and a stop-loss that reminds you when the price falls to it.
 	import { enhance } from '$app/forms';
 	import StockChart from '#lib/components/StockChart.svelte';
+	import Figures from '#lib/components/Figures.svelte';
+	import { day, field as input, inr, signed, tone } from '#lib/money.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-	const input = 'w-full rounded-lg border border-line bg-night px-3 py-2 text-sm outline-none focus:border-signal';
-	const inr = (n: number, d = 0) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d })}`;
-	const signed = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${inr(Math.abs(n))}`;
-	const tone = (n: number) => (n > 0 ? 'text-green-500' : n < 0 ? 'text-red-500' : '');
-	const day = (d: string) => !d ? 'No date' : new Date(`${d.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 	const s = $derived(data.summary);
 	const gap = (level: number, price: number) => (level >= price ? 'at or above the price now, so it goes off at the next check' : `${(((price - level) / price) * 100).toFixed(1)}% below the price now`);
 
@@ -27,7 +24,7 @@
 		void data.netSymbol;
 		fetch(`/api/insight?sym=${encodeURIComponent(sym)}`).then((r) => (r.ok ? r.json() : null)).then((j) => sym === data.symbol && (insight = j), () => {});
 	});
-	const pct = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n * 100).toFixed(1)}%`;
+	const pct = (n: number, d = 1) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n * 100).toFixed(d)}%`;
 
 	// stop-loss form
 	// svelte-ignore state_referenced_locally
@@ -56,6 +53,7 @@
 	const SELL = '#3d8b63';
 	const BUY = '#3a6ea5';
 	const STOP = '#bb4a41';
+	const GROUPS = ['Banks', 'Financial services', 'IT', 'Pharma and health', 'Oil and gas', 'Power', 'Cars', 'FMCG', 'Metals', 'Capital goods', 'Construction', 'Telecom', 'Chemicals', 'Consumer goods', 'Property', 'Funds and ETFs'];
 	const levels = $derived([
 		...data.targets.map((t) => ({ price: t.price, color: t.side === 'sell' ? SELL : BUY, title: `${t.side === 'sell' ? 'Sell target' : 'Buy-more target'} ₹${t.price.toLocaleString('en-IN')}`, dashed: !t.armed })),
 		...(data.stop?.level ? [{ price: data.stop.level, color: STOP, title: 'Stop-loss', dashed: false }] : [])
@@ -72,11 +70,12 @@
 <svelte:head><title>{data.symbol} · Stokbook</title></svelte:head>
 
 <main class="app-wide mx-auto max-w-6xl px-4 pt-3 pb-10 sm:px-6">
-	<a href="/" class="text-sm text-muted hover:text-ink">← Holdings</a>
+	<a href="/" class="text-sm text-muted hover:text-ink">Back to Holdings</a>
 	<header class="mt-2 mb-4 flex flex-wrap items-end gap-x-4 gap-y-1">
-		<h1 class="text-3xl font-semibold tracking-tight">{data.symbol}</h1>
-		<p class="text-muted">{q && q.name !== data.symbol ? q.name : ''}</p>
-		{#if q}<p class="ml-auto text-right"><span class="text-2xl font-semibold tabular-nums">{inr(q.price, 2)}</span>{#if q.prevKnown}{' '}<span class="tabular-nums {tone(q.change)}">{q.change >= 0 ? '+' : ''}{q.change.toFixed(2)} ({q.changePct >= 0 ? '+' : ''}{q.changePct.toFixed(2)}%)</span>{/if}</p>{:else}<p class="ml-auto text-sm text-soon">Not in your price sheet. <a href="/settings" class="underline">Match its name</a></p>{/if}
+		<h1 class="text-[2rem] leading-tight font-semibold">{data.symbol}</h1>
+		<p class="text-muted">{[q && q.name !== data.symbol ? q.name : '', data.group].filter(Boolean).join(', ')}</p>
+		<form method="POST" action="?/watch" use:enhance={keep}><input type="hidden" name="on" value={data.watched ? '' : '1'} /><button class="rounded-lg border border-line px-2.5 py-1 text-xs hover:border-signal hover:text-signal" aria-pressed={data.watched}>{data.watched ? 'Stop watching' : 'Watch'}</button></form>
+		{#if q}<p class="ml-auto text-right"><span class="font-serif text-3xl font-semibold tabular-nums">{inr(q.price, 2)}</span>{#if q.prevKnown}{' '}<span class="tabular-nums {tone(q.change)}">{signed(q.change, 2)} ({pct(q.changePct / 100, 2)})</span>{/if}</p>{:else}<p class="ml-auto text-sm text-soon">{#if data.status?.live}No price found. Set its symbol under the chart.{:else}Not in your price file. <a href="/settings" class="underline">Match its name</a>{/if}</p>{/if}
 	</header>
 
 	{#if msg}<p class="mb-4 rounded-lg border px-3 py-2 text-sm {bad ? 'border-warn/40 text-warn' : 'border-signal/40 text-signal'}" role="status">{msg}</p>{/if}
@@ -88,15 +87,15 @@
 	{/if}
 
 	<!-- what you hold -->
-	<section class="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-7" aria-label="Your position">
-		{#each [['Holding', s.held ? `${s.held} shares` : 'None now', '', s.held ? `${data.longQty} long-term` : ''], ['Avg cost (held)', s.held ? inr(s.avgHeld, 2) : '—', '', 'Of the shares you still hold, FIFO'], ['Avg buy price', s.bought ? inr(s.avgBought, 2) : '—', '', `Of all ${s.bought} bought`], ['Invested', inr(s.invested), '', 'In shares held, with charges'], ['Worth now', worth === null ? '—' : inr(worth), '', q ? `At ${inr(q.price, 2)}` : ''], ['Unrealised', unrealised === null ? '—' : signed(unrealised), tone(unrealised ?? 0), unrealised !== null && s.invested ? `${((unrealised / s.invested) * 100).toFixed(2)}%` : ''], ['Booked', signed(s.booked), tone(s.booked), `${s.sold} sold, all time`]] as [label, val, cls, hint] (label)}
-			<div class="rounded-xl border border-line bg-panel p-3.5">
-				<p class="text-xs text-muted">{label}</p>
-				<p class="mt-0.5 text-lg font-semibold tabular-nums {cls}">{val}</p>
-				<p class="mt-0.5 truncate text-[0.7rem] text-muted" title={hint}>{hint}</p>
-			</div>
-		{/each}
-	</section>
+	{#if s.bought}<div class="mb-5"><Figures label="Your position" items={[
+		{ name: 'Holding', value: s.held ? `${s.held} shares` : 'None now', hint: s.held ? `${data.longQty} long-term` : '' },
+		{ name: 'Average cost', value: s.held ? inr(s.avgHeld, 2) : '—', hint: s.held ? 'Of the shares you hold' : '' },
+		{ name: 'Average buy price', value: inr(s.avgBought, 2), hint: `Of all ${s.bought} bought` },
+		{ name: 'Invested', value: inr(s.invested), hint: 'With charges' },
+		{ name: 'Worth now', value: worth === null ? '—' : inr(worth) },
+		{ name: 'Unrealised', value: unrealised === null ? '—' : signed(unrealised), tone: tone(unrealised ?? 0), hint: unrealised !== null && s.invested ? `${((unrealised / s.invested) * 100).toFixed(2)}%` : '' },
+		{ name: 'Booked', value: signed(s.booked), tone: tone(s.booked), hint: `${s.sold} sold` }
+	]} /></div>{/if}
 
 	<div class="mb-5">
 		<StockChart symbol={data.symbol} version={`${data.status?.at ?? 0}${data.netSymbol}`} avg={s.held ? s.avgHeld : null} trades={data.trades.filter((t) => t.date).map((t) => ({ date: t.date, side: t.side, qty: t.qty, price: t.price }))} lines={levels} onpick={pick} />
@@ -106,27 +105,30 @@
 		{#if q}<p class="mt-2 text-xs text-muted">{[q.dayLow && q.dayHigh && q.dayHigh > q.dayLow ? `Today ${inr(q.dayLow, 2)} to ${inr(q.dayHigh, 2)}` : '', (q.low52 ?? insight?.low) && (q.high52 ?? insight?.high) ? `Past year ${inr(q.low52 ?? insight?.low ?? 0, 2)} to ${inr(q.high52 ?? insight?.high ?? 0, 2)}` : ''].filter(Boolean).join(' · ')}</p>{/if}
 	</div>
 
-	<div class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
+	<div class="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
 		<div class="min-w-0 space-y-5">
 			{#if insight && (insight.readings.length || insight.risk || insight.note)}
 				<section aria-labelledby="read-h">
-					<h2 id="read-h" class="mb-1 font-semibold">What the prices show</h2>
+					<h2 id="read-h" class="mb-1 text-lg font-semibold">What the prices show</h2>
 					<p class="mb-3 text-xs text-muted">From {insight.days} days of prices. These describe the past; they can't tell you what comes next, and none of it is advice to buy or sell.</p>
 					{#if insight.note}<p class="mb-3 text-sm text-soon">{insight.note}</p>{/if}
 					{#if insight.risk}
 						{@const r = insight.risk}
-						<dl class="mb-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-							{#each [['Past year', pct(r.change), r.bench !== null ? `Nifty 50 ${pct(r.bench)}` : ''], ['Usual yearly swing', `±${(r.swing * 100).toFixed(0)}%`, 'Volatility'], ['Deepest fall', pct(r.worst), 'From a high to a later low'], ['Against the market', r.beta === null ? '—' : `${r.beta.toFixed(2)}×`, 'Beta: moves per 1% in the Nifty']] as [k, v, hint] (k)}<div class="rounded-xl border border-line bg-panel p-3"><dt class="text-xs text-muted">{k}</dt><dd class="mt-0.5 text-lg font-semibold tabular-nums">{v}</dd><dd class="text-[0.7rem] text-muted">{hint}</dd></div>{/each}
-						</dl>
+						<div class="mb-3"><Figures label="Past year" items={[
+							{ name: 'Past year', value: pct(r.change), hint: r.bench !== null ? `Nifty 50 ${pct(r.bench)}` : '' },
+							{ name: 'Usual yearly swing', value: `±${(r.swing * 100).toFixed(0)}%`, hint: 'Volatility' },
+							{ name: 'Deepest fall', value: pct(r.worst), hint: 'From a high to a later low' },
+							{ name: 'Against the market', value: r.beta === null ? '—' : `${r.beta.toFixed(2)}×`, hint: 'Beta: moves per 1% in the Nifty' }
+						]} /></div>
 					{/if}
-					{#if insight.readings.length}<ul class="divide-y divide-line/60 rounded-xl border border-line bg-panel text-sm">{#each insight.readings as x (x.name)}<li class="grid gap-x-4 px-4 py-2.5 sm:grid-cols-[11rem_9rem_minmax(0,1fr)]"><span class="text-muted">{x.name}</span><span class="font-medium tabular-nums {x.tone === 'up' ? 'text-green-500' : x.tone === 'down' ? 'text-red-500' : ''}">{x.value}</span><span class="text-muted">{x.says}</span></li>{/each}</ul>{/if}
+					{#if insight.readings.length}<ul class="sheet divide-y divide-line/60 text-sm">{#each insight.readings as x (x.name)}<li class="grid gap-x-4 px-4 py-2.5 sm:grid-cols-[11rem_9rem_minmax(0,1fr)]"><span class="text-muted">{x.name}</span><span class="font-medium tabular-nums {x.tone === 'up' ? 'text-green-500' : x.tone === 'down' ? 'text-red-500' : ''}">{x.value}</span><span class="text-muted">{x.says}</span></li>{/each}</ul>{/if}
 				</section>
 			{/if}
 
 			<!-- every trade -->
 			<section>
-				<div class="mb-2 flex items-center justify-between"><h2 class="font-semibold">All trades ({data.trades.length})</h2>{#if s.held}<a href="/?tab=sell&sym={encodeURIComponent(data.symbol)}" class="rounded-lg border border-line px-3 py-1.5 text-sm hover:border-signal">Sell</a>{/if}</div>
-				<div class="overflow-x-auto rounded-xl border border-line bg-panel">
+				<div class="mb-2 flex items-center justify-between"><h2 class="text-lg font-semibold">All trades ({data.trades.length})</h2><span class="flex gap-2"><a href="/plan?sym={encodeURIComponent(data.symbol)}" class="rounded-lg border border-line px-3 py-1.5 text-sm hover:border-signal">Plan a buy</a>{#if s.held}<a href="/?tab=sell&sym={encodeURIComponent(data.symbol)}" class="rounded-lg border border-line px-3 py-1.5 text-sm hover:border-signal">Sell</a>{/if}</span></div>
+				<div class="sheet overflow-x-auto">
 					<table class="w-full min-w-[34rem] text-sm">
 						<thead class="text-left text-xs text-muted"><tr class="border-b border-line"><th class="px-3 py-2 font-medium">Date</th><th class="px-3 py-2 font-medium">Side</th><th class="px-3 py-2 text-right font-medium">Qty</th><th class="px-3 py-2 text-right font-medium">Price</th><th class="px-3 py-2 text-right font-medium">Value</th><th class="px-3 py-2 text-right font-medium">Charges</th><th class="px-3 py-2 text-right font-medium">Held after</th></tr></thead>
 						<tbody>
@@ -149,8 +151,8 @@
 
 			{#if data.lots.length}
 				<section>
-					<h2 class="mb-2 font-semibold">Shares you hold, oldest first</h2>
-					<div class="overflow-x-auto rounded-xl border border-line bg-panel">
+					<h2 class="mb-2 text-lg font-semibold">Shares you hold, oldest first</h2>
+					<div class="sheet overflow-x-auto">
 						<table class="w-full min-w-[30rem] text-sm">
 							<thead class="text-left text-xs text-muted"><tr class="border-b border-line"><th class="px-3 py-2 font-medium">Bought</th><th class="px-3 py-2 text-right font-medium">Qty</th><th class="px-3 py-2 text-right font-medium">At</th><th class="px-3 py-2 text-right font-medium">Gain now</th><th class="px-3 py-2 font-medium">Long-term</th></tr></thead>
 							<tbody>
@@ -172,8 +174,8 @@
 
 			{#if data.realized.length}
 				<section>
-					<h2 class="mb-2 font-semibold">What your sales booked</h2>
-					<div class="overflow-x-auto rounded-xl border border-line bg-panel">
+					<h2 class="mb-2 text-lg font-semibold">What your sales booked</h2>
+					<div class="sheet overflow-x-auto">
 						<table class="w-full min-w-[34rem] text-sm">
 							<thead class="text-left text-xs text-muted"><tr class="border-b border-line"><th class="px-3 py-2 font-medium">Sold</th><th class="px-3 py-2 font-medium">From the lot bought</th><th class="px-3 py-2 text-right font-medium">Qty</th><th class="px-3 py-2 text-right font-medium">Gain</th><th class="px-3 py-2 font-medium">Type</th><th class="px-3 py-2 font-medium">FY</th></tr></thead>
 							<tbody>
@@ -190,7 +192,7 @@
 		<div class="space-y-5 self-start">
 		<!-- targets -->
 		<section class="rounded-xl border border-line bg-panel p-5 text-sm" aria-labelledby="targets-h">
-			<h2 id="targets-h" class="mb-1 font-semibold">Target prices</h2>
+			<h2 id="targets-h" class="mb-1 text-lg font-semibold">Target prices</h2>
 			<p class="mb-3 text-muted">A price to sell at, or to buy more at. Each shows as a line on the chart, and the app reminds you when the price reaches it.</p>
 			{#if data.targets.length}
 				<ul class="mb-3 divide-y divide-line/60 rounded-lg border border-line">
@@ -210,7 +212,7 @@
 				<fieldset class="flex flex-wrap gap-1.5">
 					<legend class="sr-only">Sell or buy more</legend>
 					{#each [['sell', 'Sell at'], ['buy', 'Buy more at']] as [id, label] (id)}
-						<label class="cursor-pointer"><input type="radio" name="side" value={id} bind:group={tSide} class="peer sr-only" /><span class="block rounded-full bg-line px-3 py-1 text-xs text-muted peer-checked:bg-signal peer-checked:text-night">{label}</span></label>
+						<label class="cursor-pointer"><input type="radio" name="side" value={id} bind:group={tSide} class="peer sr-only" /><span class="block rounded-lg bg-line px-3 py-1.5 text-xs text-muted peer-checked:bg-signal peer-checked:text-night">{label}</span></label>
 					{/each}
 				</fieldset>
 				<label class="block text-muted">Price (₹)<input bind:this={targetBox} name="price" bind:value={tPrice} inputmode="decimal" required class={input} placeholder="e.g. 3000, or click the chart" /></label>
@@ -222,17 +224,17 @@
 
 		<!-- stop-loss -->
 		<aside class="rounded-xl border border-line bg-panel p-5 text-sm">
-			<h2 class="mb-1 font-semibold">Stop-loss reminder</h2>
+			<h2 class="mb-1 text-lg font-semibold">Stop-loss reminder</h2>
 			{#if data.stop}
 				<p class="mb-3">Set: {data.stop.kind === 'price' ? `at ${inr(data.stop.value, 2)}` : data.stop.kind === 'percent' ? `${data.stop.value}% below your average cost` : `${data.stop.value}% below the highest price since ${day(data.stop.setOn)}`}. Level now <span class="font-semibold tabular-nums">{data.stop.level ? inr(data.stop.level, 2) : '—'}</span>{#if q && data.stop.level}<span class="text-muted">{' '}({gap(data.stop.level, q.price)})</span>{/if}.</p>
 			{:else}
-				<p class="mb-3 text-muted">The app checks each time your price sheet is saved, and reminds you when the price falls to your level. It doesn't sell for you: for an automatic sale, set a stop-loss or GTT order with your broker.</p>
+				<p class="mb-3 text-muted">The app checks each time prices change, and reminds you when the price falls to your level. It doesn't sell for you: for an automatic sale, set a stop-loss or GTT order with your broker.</p>
 			{/if}
 			<form method="POST" action="?/stop" use:enhance={keep} class="space-y-3">
 				<fieldset class="flex flex-wrap gap-1.5">
 					<legend class="sr-only">How</legend>
 					{#each [['percent', '% below my cost'], ['price', 'At a price'], ['trailing', 'Trailing %']] as [id, label] (id)}
-						<label class="cursor-pointer"><input type="radio" name="kind" value={id} bind:group={kind} class="peer sr-only" /><span class="block rounded-full bg-line px-3 py-1 text-xs text-muted peer-checked:bg-signal peer-checked:text-night">{label}</span></label>
+						<label class="cursor-pointer"><input type="radio" name="kind" value={id} bind:group={kind} class="peer sr-only" /><span class="block rounded-lg bg-line px-3 py-1.5 text-xs text-muted peer-checked:bg-signal peer-checked:text-night">{label}</span></label>
 					{/each}
 				</fieldset>
 				<label class="block text-muted">{kind === 'price' ? 'Stop-loss price (₹)' : 'Percentage'}<input name="value" bind:value inputmode="decimal" required class={input} placeholder={kind === 'price' ? 'e.g. 2450' : 'e.g. 8'} /></label>
@@ -243,6 +245,17 @@
 				</div>
 			</form>
 		</aside>
+
+		<!-- notes -->
+		<section class="rounded-xl border border-line bg-panel p-5 text-sm" aria-labelledby="notes-h">
+			<h2 id="notes-h" class="mb-1 text-lg font-semibold">Your notes</h2>
+			{#key data.symbol}<form method="POST" action="?/note" use:enhance={keep} class="space-y-3">
+				<label class="block text-muted">Why you bought it, and what would make you sell<textarea name="note" rows="4" maxlength="4000" defaultValue={data.note} class="{input} mt-1"></textarea></label>
+				<label class="block text-muted">Group, to see where your money is by kind<input name="group" list="groups" maxlength="40" defaultValue={data.group} placeholder="e.g. Banks" class={input} /></label>
+				<datalist id="groups">{#each [...new Set([...data.groupNames, ...GROUPS])] as g (g)}<option value={g}></option>{/each}</datalist>
+				<div class="flex justify-end"><button class="rounded-lg border border-line px-4 py-2 hover:border-signal hover:text-signal">Save notes</button></div>
+			</form>{/key}
+		</section>
 		</div>
 	</div>
 </main>

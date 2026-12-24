@@ -5,9 +5,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { cleanSymbol, checkStop, checkTarget, FIELDS, guessColumns, holdings, parseNumber, replay, rowsToTrades, stopLevel, type Field, type Side, type Target, type Trade } from '../stocks.ts';
 import { findPrice, findPriceHeader, guessPriceColumns, isIndex, istDay, marketOpen, PFIELDS, readPrices, SheetError, tradingDay, type Bar, type PField, type PriceBook, type PriceRow } from '../prices.ts';
-import { changeAccess, deleteSql, engine, insertSql, isAccess, updateSql, type Col, type Table, type Value } from './access.ts';
-import { changeFile, checkKind, newWorkbook, FileError, readBytes, readSheets, type CellValue, type Edit, type Sheet } from './excel.ts';
+import { changeAccess, deleteSql, engine, insertSql, isAccess, updateSql, type Col, type Step, type Table, type Value } from './access.ts';
+import { changeFile, checkKind, keepCopy, newWorkbook, FileError, readBytes, readSheets, type CellValue, type Edit, type Sheet } from './excel.ts';
 import { record, recordedDays, recordedSteps } from './history.ts';
+import { liveBook, resetLive, whenPricesArrive } from './live.ts';
 import { dataDir, readSettings, readState, saveSettings, saveState, type Settings, type Source, type State } from './settings.ts';
 
 export class UserError extends Error {}
@@ -96,9 +97,30 @@ const sigOf = (src: Source, extra: unknown) => {
 	const st = fs.statSync(src.path);
 	return JSON.stringify([src, extra, st.mtimeMs, st.size]);
 };
+const LIVE = 'internet';
+let arrived = 0; // goes up when new prices come in
+whenPricesArrive(() => {
+	arrived++;
+	version++;
+});
+/** Prices from the internet: the stocks you hold, watch or have a level on, and the two indices. */
+async function refreshLive() {
+	const slot = slots.prices;
+	const st = readState();
+	const held = holdings(replay(trades()), today()).map((h) => h.symbol);
+	const { book, error } = await liveBook([...held, ...st.watch, ...Object.keys(st.stops), ...Object.keys(st.targets), 'NIFTY 50', 'SENSEX']);
+	if (slot.sig !== LIVE || slot.error !== error || slot.data?.rows.size !== book.rows.size) version++;
+	const fresh = slot.sig !== LIVE || lastArrived !== arrived;
+	Object.assign(slot, { sig: LIVE, data: book, error, info: { sheetNames: [], sheet: { name: '', rows: [], nums: [] }, head: 0, header: [], keys: [], map: {}, savedAt: Date.now(), warn: null, cols: null } });
+	if (fresh && book.rows.size) record(book, Date.now());
+	lastArrived = arrived;
+}
+let lastArrived = -1;
 async function refreshOne(kind: Kind, s: Settings) {
 	const slot = slots[kind] as Slot<List | PriceBook>;
 	const src = s[kind];
+	if (kind === 'prices' && s.priceFrom === 'internet') return refreshLive();
+	if (slot.sig === LIVE) Object.assign(slot, { sig: '', info: null, data: null, error: null });
 	if (!src) {
 		if (slot.sig) version++;
 		Object.assign(slot, { sig: '', info: null, data: null, error: null });
@@ -115,7 +137,7 @@ async function refreshOne(kind: Kind, s: Settings) {
 		return;
 	}
 	if (sig === slot.sig) return;
-	const samePlace = slot.sig && slot.sig !== 'missing' ? JSON.parse(slot.sig)[0].path === src.path : slot.sig === 'missing';
+	const samePlace = slot.sig && slot.sig !== 'missing' ? (JSON.parse(slot.sig) as [Source])[0].path === src.path : slot.sig === 'missing';
 	try {
 		const info = await open(kind, src);
 		slot.data = kind === 'list' ? parseList(info, s) : readPrices(info.sheet.rows, info.sheet.nums, info.head, info.map as Partial<Record<PField, number>>);
@@ -149,6 +171,7 @@ export const bump = () => version++;
 export const slotInfo = (k: Kind) => ({ info: slots[k].info, error: slots[k].error });
 export function resetData() {
 	marks.clear();
+	resetLive();
 	for (const k of ['list', 'prices'] as const) Object.assign(slots[k], { sig: '', info: null, data: null, error: null });
 }
 
@@ -193,7 +216,7 @@ export function quote(sym: string): Quote | null {
 export const quotesFor = (syms: string[]) => Object.fromEntries(syms.map((s) => [s, quote(s)]).filter(([, q]) => q)) as Record<string, Quote>;
 export const indexQuotes = (): Quote[] => [...(slots.prices.data?.rows.values() ?? [])].filter((r) => isIndex(r.symbol)).slice(0, 4).map((r) => toQuote(r.symbol, r));
 
-/** Every stock in the price sheet, for the full table. */
+/** Every stock in the price file, for the full table. */
 export const sheetQuotes = (): Quote[] => [...(slots.prices.data?.rows.values() ?? [])].filter((r) => !isIndex(r.symbol)).map((r) => toQuote(r.symbol, r));
 
 export const RANGES = ['1d', '5d', '1mo', '3mo', '1y', '3y', '5y', 'max'] as const;
@@ -206,7 +229,7 @@ export const ownDays = (sym: string): Bar[] => {
 	const r = book && findPrice(book, sym, readSettings().links);
 	return r ? daysOf(r) : [];
 };
-/** The name the price sheet uses, which is the likelier market symbol. */
+/** The name the price file uses, which is the likelier market symbol. */
 export const sheetName = (sym: string) => {
 	const book = slots.prices.data;
 	return (book && findPrice(book, sym, readSettings().links)?.symbol) ?? sym;
@@ -238,9 +261,10 @@ export function freshness(now = Date.now()): Freshness {
 
 // ---------- movers ----------
 export type Mover = Quote & { heldQty: number; notes: string[] };
+const paise = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 export function moverNotes(q: Quote, o: { volRatio: number | null; heldQty: number }): string[] {
-	const out = [`${q.change >= 0 ? 'Up' : 'Down'} ${Math.abs(q.changePct).toFixed(2)}% to ${inr(q.price)} (previous close ${inr(q.prevClose)}).`];
+	const out = [`${paise(q.prevClose)} to ${paise(q.price)}.`];
 	if (q.open && q.prevClose) {
 		const gap = ((q.open - q.prevClose) / q.prevClose) * 100;
 		if (Math.abs(gap) >= 1.5) out.push(`Opened ${Math.abs(gap).toFixed(1)}% ${gap > 0 ? 'higher' : 'lower'}, so much of the move came with the open.`);
@@ -253,7 +277,7 @@ export function moverNotes(q: Quote, o: { volRatio: number | null; heldQty: numb
 		if (q.change > 0 && pos < 0.4) out.push('Gave back much of the day’s gain from its high.');
 		if (q.change < 0 && pos > 0.6) out.push('Recovered from the day’s low.');
 	}
-	if (o.heldQty) out.push(`You hold ${o.heldQty}: today’s move is ${q.change >= 0 ? '+' : '−'}${inr(Math.abs(q.change * o.heldQty))} on them.`);
+	if (o.heldQty) out.push(`That is ${q.change >= 0 ? '+' : '−'}₹${Math.round(Math.abs(q.change * o.heldQty)).toLocaleString('en-IN')} on your ${o.heldQty}.`);
 	return out;
 }
 export function movers(count = 5) {
@@ -273,8 +297,8 @@ export function movers(count = 5) {
 	};
 	const sorted = [...all].sort((a, b) => b.q.changePct - a.q.changePct);
 	return {
-		gainers: sorted.filter((x) => x.q.changePct > 0).slice(0, count).map(view),
-		losers: sorted.filter((x) => x.q.changePct < 0).slice(-count).reverse().map(view),
+		gainers: sorted.filter((x) => x.q.changePct > 0 && !held.has(x.r.symbol)).slice(0, count).map(view),
+		losers: sorted.filter((x) => x.q.changePct < 0 && !held.has(x.r.symbol)).slice(-count).reverse().map(view),
 		mine: all.filter((x) => held.has(x.r.symbol)).sort((a, b) => Math.abs(b.q.changePct) - Math.abs(a.q.changePct)).map(view),
 		known: all.length > 0,
 		total: [...book.rows.keys()].filter((k) => !isIndex(k)).length
@@ -293,8 +317,8 @@ const forAccess = (l: Loaded, col: number, v: string | number | { day: string; m
 	}
 	return { name: c.name, arg: c.type === 'number' ? { type: 'number', value: Number(v) } : { type: 'text', value: String(v) } };
 };
-async function changeRecord(file: string, order: ReturnType<typeof insertSql>) {
-	await changeAccess(file, order, backups());
+async function changeRecord(file: string, ...steps: Step[]) {
+	await changeAccess(file, steps, backups());
 	marks.delete(file); // look at it again at once
 }
 let queue: Promise<unknown> = Promise.resolve();
@@ -310,7 +334,8 @@ function serially<T>(fn: () => Promise<T>): Promise<T> {
 function ready(kind: Kind): { src: Source; l: Loaded } {
 	const src = readSettings()[kind];
 	const { info, error } = slots[kind];
-	if (!src) throw new UserError(kind === 'list' ? 'Choose your stock list first.' : 'Choose your price sheet first.');
+	if (kind === 'prices' && readSettings().priceFrom === 'internet') throw new UserError('Prices come from the internet, so there is no price file to write to.');
+	if (!src) throw new UserError(kind === 'list' ? 'Choose your stock list first.' : 'Choose your price file first.');
 	if (error || !info) throw new UserError(error ?? 'That file has not been read yet.');
 	return { src, l: info };
 }
@@ -329,72 +354,111 @@ export function checkTrade(t: NewTrade): Omit<Trade, 'id'> {
 	return { symbol, date: t.date, side: t.side, qty, price, charges };
 }
 
-/** Adds a buy or a sale as a new row at the bottom of your list. */
-export function addTrade(input: NewTrade): Promise<{ trade: Omit<Trade, 'id'>; row: number | null; note: string }> {
-	return serially(async () => {
-		const t = checkTrade(input);
-		const { src, l } = ready('list');
-		const map = { ...l.map } as Partial<Record<Field, number>>;
-		const headRow = l.sheet.nums[l.head];
-		let next = Math.max(...l.sheet.rows.map((r) => r.length));
-		const added: string[] = [];
-		const db = l.cols;
-		const headCells: Edit['cells'] = [];
-		const need = (f: Field, label: string) => {
-			if (map[f] !== undefined) return;
-			if (db) {
-				if (f === 'date' && t.side === 'buy') return; // still a holding, only without its tax date
-				throw new UserError(`Your Access table has no ${label} column, which this needs. In Access, open the table in Design View and add a field called ${label}${f === 'date' ? ' (Date/Time)' : f === 'side' ? ' (Short Text)' : ' (Number)'}, then try again.`);
-			}
-			map[f] = next++;
-			headCells.push({ col: map[f]!, value: label });
-			added.push(label);
-		};
-		need('date', 'Date');
-		if (t.side === 'sell') need('side', 'Type');
-		if (t.charges) need('charges', 'Charges');
-		if (map.price === undefined && map.amount === undefined) need('price', 'Price');
-
-		// type words written the way the list already writes them
-		const body = l.sheet.rows.slice(l.head + 1);
-		const words = map.side === undefined ? [] : body.map((r) => String(r[map.side!] ?? '').trim()).filter(Boolean);
-		const like = words.find((w) => (t.side === 'buy' ? /^b/i : /^s/i).test(w));
-		const upper = words.length > 0 && words.every((w) => w === w.toUpperCase());
-		const lower = words.length > 0 && words.every((w) => w === w.toLowerCase());
-		const plain = words.length && words.every((w) => w.length === 1) ? t.side[0] : t.side;
-		const word = like ?? (upper ? plain.toUpperCase() : lower ? plain : plain[0].toUpperCase() + plain.slice(1));
-
-		const cells: { col: number; value: CellValue }[] = [
-			{ col: map.symbol!, value: t.symbol },
-			{ col: map.qty!, value: t.qty },
-			...(map.date === undefined ? [] : [{ col: map.date, value: { day: t.date } }])
-		];
-		if (map.price !== undefined) cells.push({ col: map.price, value: t.price });
-		if (map.amount !== undefined) cells.push({ col: map.amount, value: round(t.price * t.qty) });
-		if (map.side !== undefined) cells.push({ col: map.side, value: word });
-		if (map.charges !== undefined) cells.push({ col: map.charges, value: t.charges });
-
-		if (db) {
-			const before = trades().length;
-			await changeRecord(src.path, insertSql(l.sheet.name, cells.map((c) => forAccess(l, c.col, c.value as string))));
-			await refresh();
-			if (trades().length !== before + 1) throw new UserError('Access took the record, but it did not show up as expected. Check the table in Access before trying again.');
-			return { trade: t, row: null, note: map.date === undefined ? 'Your table has no date column, so the buy date was not kept. Tax needs it.' : '' };
+type Checked = Omit<Trade, 'id'>;
+/** Which column each part of a trade goes in, adding the headings a spreadsheet still lacks. */
+function plan(l: Loaded, list: Checked[]) {
+	const map = { ...l.map } as Partial<Record<Field, number>>;
+	let next = Math.max(...l.sheet.rows.map((r) => r.length));
+	const added: string[] = [];
+	const headCells: Edit['cells'] = [];
+	const need = (f: Field, label: string) => {
+		if (map[f] !== undefined) return;
+		if (l.cols) {
+			if (f === 'date' && list.every((t) => t.side === 'buy')) return; // still a holding, only without its tax date
+			throw new UserError(`Your Access table has no ${label} column, which this needs. In Access, open the table in Design View and add a field called ${label}${f === 'date' ? ' (Date/Time)' : f === 'side' ? ' (Short Text)' : ' (Number)'}, then try again.`);
 		}
-		const row = l.sheet.nums.at(-1)! + 1;
-		const lastTrade = Number(trades().at(-1)?.id.split('-')[0] ?? 0) || Math.max(0, ...trades().map((x) => Number(x.id.split('-')[0])));
-		const underTotal = body.some((r, i) => l.sheet.nums[l.head + 1 + i] > lastTrade && /total/i.test(String(r[map.symbol!] ?? '') + String(r[0] ?? '')));
-		await changeFile(src.path, { sheet: l.sheet.name, styleRow: lastTrade || undefined, edits: [...(headCells.length ? [{ row: headRow, cells: headCells }] : []), { row, cells }] }, backups());
+		map[f] = next++;
+		headCells.push({ col: map[f]!, value: label });
+		added.push(label);
+	};
+	need('date', 'Date');
+	if (list.some((t) => t.side === 'sell')) need('side', 'Type');
+	if (list.some((t) => t.charges)) need('charges', 'Charges');
+	if (map.price === undefined && map.amount === undefined) need('price', 'Price');
 
+	// type words written the way the list already writes them
+	const words = map.side === undefined ? [] : l.sheet.rows.slice(l.head + 1).map((r) => String(r[map.side!] ?? '').trim()).filter(Boolean);
+	const upper = words.length > 0 && words.every((w) => w === w.toUpperCase());
+	const lower = words.length > 0 && words.every((w) => w === w.toLowerCase());
+	const wordFor = (side: Side) => {
+		const plain = words.length && words.every((w) => w.length === 1) ? side[0] : side;
+		return words.find((w) => (side === 'buy' ? /^b/i : /^s/i).test(w)) ?? (upper ? plain.toUpperCase() : lower ? plain : plain[0].toUpperCase() + plain.slice(1));
+	};
+	const cells = (t: Checked): { field: Field; col: number; value: CellValue }[] => {
+		const out: { field: Field; col: number; value: CellValue }[] = [];
+		const put = (field: Field, value: CellValue) => map[field] !== undefined && out.push({ field, col: map[field]!, value });
+		put('symbol', t.symbol);
+		put('qty', t.qty);
+		if (t.date) put('date', { day: t.date });
+		put('price', t.price);
+		put('amount', round(t.price * t.qty));
+		put('side', wordFor(t.side));
+		put('charges', t.charges);
+		return out;
+	};
+	/** After headings were added: remember them, and that a blank Type now means a buy. */
+	const keepMap = (src: Source) => {
 		const patch: Partial<Settings> = {};
 		if (added.includes('Type')) patch.blankSide = 'buy';
-		if (src.map) patch.list = { ...src, map: { ...src.map, ...Object.fromEntries((['date', 'side', 'charges', 'price'] as Field[]).filter((f) => l.map[f] === undefined && map[f] !== undefined).map((f) => [f, { date: 'Date', side: 'Type', charges: 'Charges', price: 'Price' }[f as 'date']!])) } };
+		if (src.map) patch.list = { ...src, map: { ...src.map, ...Object.fromEntries((['date', 'side', 'charges', 'price'] as const).filter((f) => l.map[f] === undefined && map[f] !== undefined).map((f) => [f, { date: 'Date', side: 'Type', charges: 'Charges', price: 'Price' }[f]])) } };
 		if (Object.keys(patch).length) saveSettings(patch);
+	};
+	const headEdit: Edit[] = headCells.length ? [{ row: l.sheet.nums[l.head], cells: headCells }] : [];
+	return { map, added, cells, headEdit, keepMap };
+}
+
+/** Adds buys and sales as new rows at the bottom of your list, all of them or none. */
+export function addTrades(inputs: NewTrade[]): Promise<{ trades: Checked[]; row: number | null; note: string }> {
+	return serially(async () => {
+		const list = inputs.map(checkTrade);
+		if (!list.length) throw new UserError('Nothing to add');
+		const { src, l } = ready('list');
+		const p = plan(l, list);
+		if (l.cols) {
+			const before = trades().length;
+			await changeRecord(src.path, ...list.map((t) => insertSql(l.sheet.name, p.cells(t).map((c) => forAccess(l, c.col, c.value as string)))));
+			await refresh();
+			if (trades().length !== before + list.length) throw new UserError('Access took the change, but it did not show up as expected. Check the table in Access before trying again.');
+			return { trades: list, row: null, note: p.map.date === undefined ? 'Your table has no date column, so the buy date was not kept. Tax needs it.' : '' };
+		}
+		const row = l.sheet.nums.at(-1)! + 1;
+		const lastTrade = Math.max(0, ...trades().map((x) => Number(x.id.split('-')[0])));
+		const underTotal = l.sheet.rows.slice(l.head + 1).some((r, i) => l.sheet.nums[l.head + 1 + i] > lastTrade && /total/i.test(String(r[p.map.symbol!] ?? '') + String(r[0] ?? '')));
+		await changeFile(src.path, { sheet: l.sheet.name, styleRow: lastTrade || undefined, edits: [...p.headEdit, ...list.map((t, i) => ({ row: row + i, cells: p.cells(t) }))] }, backups());
+		p.keepMap(src);
 		await refresh();
 		const notes = [];
-		if (added.length) notes.push(`Added the column ${added.join(' and ')} to your list.`);
-		if (underTotal) notes.push(`Your sheet has a total row, so the new row went below it; check that the total still covers every row.`);
-		return { trade: t, row, note: notes.join(' ') };
+		if (p.added.length) notes.push(`Added the column ${p.added.join(' and ')} to your list.`);
+		if (underTotal) notes.push(`Your sheet has a total row, so the new ${list.length === 1 ? 'row' : 'rows'} went below it; check that the total still covers every row.`);
+		return { trades: list, row, note: notes.join(' ') };
+	});
+}
+export const addTrade = (input: NewTrade) => addTrades([input]).then(({ trades: [trade], ...rest }) => ({ trade, ...rest }));
+
+/** Corrects a trade where it stands. Only the cells that differ are written. */
+export function editTrade(id: string, input: NewTrade): Promise<{ trade: Checked; note: string }> {
+	return serially(async () => {
+		const { src, l } = ready('list');
+		const was = trades().find((x) => x.id === id);
+		if (!was) throw new UserError('That row changed since the page loaded. Look at the list again.');
+		const t = !input.date && !was.date ? { ...checkTrade({ ...input, date: '2000-01-01' }), date: '' } : checkTrade(input);
+		if (t.side === 'sell' && !t.date) throw new UserError('A sale needs its date');
+		const p = plan(l, [t]);
+		const same = { symbol: was.symbol === t.symbol, qty: was.qty === t.qty && was.side === t.side, date: was.date === t.date, price: was.price === t.price, side: was.side === t.side, charges: was.charges === t.charges, amount: was.price === t.price && was.qty === t.qty };
+		const total = p.map.price !== undefined && p.map.amount !== undefined && !same.amount;
+		// in a spreadsheet the total beside a price is often a formula, so it is left alone
+		const cells = p.cells(t).filter((c) => !same[c.field] && !(c.field === 'amount' && total && !l.cols));
+		if (!cells.length) return { trade: t, note: 'Nothing was different, so nothing was written.' };
+		if (l.cols) {
+			const key = l.cols.find((c) => c.auto);
+			if (!key) throw new UserError("Your Access table has no AutoNumber field, so the app can't be sure which record to change. Change it in Access.");
+			await changeRecord(src.path, updateSql(l.sheet.name, cells.map((c) => forAccess(l, c.col, c.value as string)), { name: key.name, arg: { type: 'number', value: Number(id.split('-')[0]) } }));
+		} else {
+			await changeFile(src.path, { sheet: l.sheet.name, edits: [...p.headEdit, { row: Number(id.split('-')[0]), cells }] }, backups());
+			p.keepMap(src);
+		}
+		await refresh();
+		return { trade: t, note: [p.added.length ? `Added the column ${p.added.join(' and ')} to your list.` : '', total && !l.cols ? `Check the "${l.header[p.map.amount!]}" column on that row: the app doesn't change it, in case it is a formula.` : ''].filter(Boolean).join(' ') };
 	});
 }
 
@@ -419,14 +483,14 @@ export function removeTrade(id: string): Promise<Trade> {
 	});
 }
 
-/** Types a price into your price sheet, adding the stock as a new row if it isn't there. */
+/** Types a price into your price file, adding the stock as a new row if it isn't there. */
 export function writePrice(sym: string, value: unknown): Promise<{ price: number; added: boolean }> {
 	return serially(async () => {
 		const { src, l } = ready('prices');
 		const book = slots.prices.data!;
 		const price = parseNumber(value);
 		if (!price || price <= 0) throw new UserError('Enter the price');
-		if (book.layout !== 'now') throw new UserError('Your price sheet keeps a history, so add new prices to it there.');
+		if (book.layout !== 'now') throw new UserError('Your price file keeps a history, so add new prices to it there.');
 		const m = l.map as Partial<Record<PField, number>>;
 		const symbol = cleanSymbol(sym);
 		if (!symbol) throw new UserError('Which stock?');
@@ -454,6 +518,51 @@ export function writePrice(sym: string, value: unknown): Promise<{ price: number
 	});
 }
 
+// ---------- earlier copies of your files ----------
+export type Copy = { id: string; kind: Kind; name: string; at: number; bytes: number };
+/** The copies kept before each change, newest first. */
+export function copies(): Copy[] {
+	const s = readSettings();
+	const mine = (['list', 'prices'] as const).flatMap((kind) => (s[kind] && (kind === 'list' || s.priceFrom === 'file') ? [{ kind, path: s[kind]!.path, name: path.basename(s[kind]!.path) }] : []));
+	if (mine.length === 2 && mine[0].path !== mine[1].path && mine[0].name === mine[1].name) return []; // two files of one name: no telling them apart
+	let files: string[] = [];
+	try {
+		files = fs.readdirSync(backups());
+	} catch {
+		/* none yet */
+	}
+	return files
+		.flatMap((id) => {
+			const m = id.match(/^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z (.+)$/);
+			const f = m && mine.find((x) => x.name === m[6]);
+			return f ? [{ id, kind: f.kind, name: f.name, at: Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z`), bytes: fs.statSync(path.join(backups(), id)).size }] : [];
+		})
+		.sort((a, b) => b.at - a.at);
+}
+/** Puts an earlier copy back. The file as it is now is kept as a copy too, so this can be undone. */
+export function restoreCopy(id: string): Promise<Copy> {
+	return serially(async () => {
+		const c = copies().find((x) => x.id === id);
+		if (!c) throw new UserError('That copy is no longer there.');
+		const file = readSettings()[c.kind]!.path;
+		const open = [path.join(path.dirname(file), `~$${c.name}`), file.replace(/\.accdb$/i, '.laccdb').replace(/\.mdb$/i, '.ldb')].some((f) => f !== file && fs.existsSync(f));
+		if (open) throw new UserError(`${c.name} is open in ${isAccess(file) ? 'Access' : 'Excel'}. Close it there, then try again. Nothing was changed.`);
+		const bytes = fs.readFileSync(path.join(backups(), id));
+		const tmp = path.join(path.dirname(file), `.${c.name}.stokbook-tmp`);
+		if (fs.existsSync(file)) keepCopy(file, readBytes(file), backups());
+		try {
+			fs.writeFileSync(tmp, bytes);
+			fs.renameSync(tmp, file);
+		} catch {
+			fs.rmSync(tmp, { force: true });
+			throw new UserError(`${c.name} is open in another program. Close it there, then try again. Nothing was changed.`);
+		}
+		marks.delete(file);
+		await refresh();
+		return c;
+	});
+}
+
 // ---------- choosing files ----------
 export async function chooseFile(kind: Kind, file: string) {
 	const p = file.trim().replace(/^"(.*)"$/, '$1');
@@ -463,6 +572,7 @@ export async function chooseFile(kind: Kind, file: string) {
 	if (!fs.existsSync(p) || !fs.statSync(p).isFile()) throw new UserError(`There is no file at ${p}`);
 	const cur = readSettings()[kind];
 	if (cur?.path !== p) saveSettings({ [kind]: { path: p, sheet: null, map: null }, ...(kind === 'list' ? { blankSide: null } : {}) });
+	if (kind === 'prices') saveSettings({ priceFrom: 'file' });
 	await refresh();
 }
 export async function setColumns(kind: Kind, sheet: string | null, map: Record<string, string> | null) {
@@ -494,7 +604,7 @@ export function setStop(sym: string, kind: string, value: unknown) {
 	if (!v || v <= 0) throw new UserError(kind === 'price' ? 'Enter the stop-loss price' : 'Enter the percentage');
 	if (kind !== 'price' && v >= 100) throw new UserError('The percentage must be under 100');
 	const price = quote(sym)?.price ?? null;
-	if (kind === 'trailing' && price === null) throw new UserError('A trailing stop needs a current price, and this stock is not in your price sheet.');
+	if (kind === 'trailing' && price === null) throw new UserError('A trailing stop needs a current price, and this stock has none.');
 	const s = readState();
 	s.stops[sym] = { kind, value: v, armed: true, peak: kind === 'trailing' ? price : null, setOn: today(), firedAt: null, firedPrice: null };
 	saveState(s);
@@ -521,6 +631,27 @@ export function removeTarget(sym: string, id: string) {
 	s.targets[sym] = (s.targets[sym] ?? []).filter((t) => t.id !== id);
 	if (!s.targets[sym].length) delete s.targets[sym];
 	saveState(s);
+}
+export function watch(sym: string, on: boolean) {
+	const symbol = cleanSymbol(sym);
+	if (!symbol || symbol.length > 60 || /[<>"\\/]/.test(symbol)) throw new UserError('Enter the stock, e.g. RELIANCE');
+	const s = readState();
+	if (on && s.watch.length >= 100 && !s.watch.includes(symbol)) throw new UserError('The watchlist holds up to 100 stocks');
+	s.watch = on ? [...new Set([...s.watch, symbol])] : s.watch.filter((x) => x !== symbol);
+	saveState(s);
+	version++;
+	return symbol;
+}
+export function saveNote(sym: string, note: string, group: string) {
+	const s = readState();
+	const text = note.trim().slice(0, 4000);
+	const g = group.trim().replace(/\s+/g, ' ').slice(0, 40);
+	if (text) s.notes[sym] = text;
+	else delete s.notes[sym];
+	if (g) s.groups[sym] = Object.values(s.groups).find((x) => x.toLowerCase() === g.toLowerCase()) ?? g; // one spelling per group
+	else delete s.groups[sym];
+	saveState(s);
+	version++;
 }
 export const stopsView = (s: State, avgOf: (sym: string) => number) => Object.fromEntries(Object.entries(s.stops).map(([sym, x]) => [sym, { ...x, level: stopLevel(x, avgOf(sym)) }]));
 

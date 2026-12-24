@@ -20,7 +20,7 @@ export const GET: RequestHandler = async ({ request }) => {
 	const state = readState();
 	const f = freshness(now);
 	if (f.stale && state.staleDay !== day) {
-		notes.push({ title: 'Your prices are getting old', body: `The price sheet hasn't changed for ${f.minutes >= 120 ? `${Math.floor(f.minutes / 60)} hours` : `${f.minutes} minutes`}, so stop-losses can't see the market. If today is a market holiday, ignore this.`, page: '/' });
+		notes.push({ title: 'Your prices are getting old', body: `${s.priceFrom === 'internet' ? 'No new prices' : "The price file hasn't changed"} for ${f.minutes >= 120 ? `${Math.floor(f.minutes / 60)} hours` : `${f.minutes} minutes`}, so stop-losses can't see the market. If today is a market holiday, ignore this.`, page: '/' });
 		saveState({ ...readState(), staleDay: day });
 	}
 	const ist = new Date(now + 330 * 60_000);

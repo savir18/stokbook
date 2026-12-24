@@ -1,4 +1,4 @@
-// Reading your price sheet, whichever way it is laid out:
+// Reading your price file, whichever way it is laid out:
 //  - "now":     one row per stock with its current price (the usual one)
 //  - "history": rows of stock + date + price, many dates per stock
 //  - "grid":    dates down the side, one column per stock
@@ -69,7 +69,7 @@ export type PriceRow = {
 	time: number | null; // when the sheet says the price is from (ms), if it says
 	row: number; // the row in the sheet
 };
-export type Layout = 'now' | 'history' | 'grid';
+export type Layout = 'now' | 'history' | 'grid' | 'internet';
 export type PriceBook = { layout: Layout; rows: Map<string, PriceRow>; bars: Map<string, Bar[]>; missing: string[] };
 
 const IST = 330 * 60_000;
@@ -127,7 +127,7 @@ export function readPrices(rows: unknown[][], nums: number[], h: number, map: Pa
 			addSeries(book, symbol, symbol, bars, h);
 		});
 	} else {
-		if (map.symbol === undefined || map.price === undefined) throw new SheetError(`The price sheet needs a column for the stock and one for its price. Pick them in Settings → Your files.`);
+		if (map.symbol === undefined || map.price === undefined) throw new SheetError(`The price file needs a column for the stock and one for its price. Pick them in Settings → Your files.`);
 		const get = (r: unknown[], f: PField) => (map[f] === undefined ? null : r[map[f]!]);
 		const n = (r: unknown[], f: PField) => parseNumber(get(r, f));
 		const parsed: PriceRow[] = [];
@@ -152,7 +152,7 @@ export function readPrices(rows: unknown[][], nums: number[], h: number, map: Pa
 		} else for (const p of parsed) book.rows.set(p.symbol, p);
 	}
 	book.missing = [...new Set(book.missing)].filter((s) => !book.rows.has(s));
-	if (!book.rows.size && body.length) throw new SheetError('No prices were found in the price sheet. If they come from Excel formulas, open the file in Excel and save it once.');
+	if (!book.rows.size && body.length) throw new SheetError('No prices were found in the price file. If they come from Excel formulas, open the file in Excel and save it once.');
 	return book;
 }
 const flat = (d: string, p: number): Bar => ({ d, o: p, h: p, l: p, c: p, v: 0 });
@@ -176,7 +176,7 @@ function addSeries(book: PriceBook, symbol: string, name: string, pts: { t: numb
 export const isIndex = (sym: string) => /^\^|^NIFTY\b|^SENSEX$|^BANK ?NIFTY$|^INDIA VIX$/.test(sym);
 const plainName = (s: string) => s.toUpperCase().replace(/&/g, ' AND ').replace(/[^A-Z0-9 ]/g, ' ').replace(/\b(LTD|LIMITED|THE|CO|COMPANY|CORPORATION|CORP|INDIA)\b/g, ' ').replace(/\s+/g, ' ').trim();
 
-/** Finds a stock from your list in the price sheet: by your own link, its symbol, or its company name. */
+/** Finds a stock from your list in the price file: by your own link, its symbol, or its company name. */
 export function findPrice(book: PriceBook, sym: string, links: Record<string, string>): PriceRow | null {
 	const direct = book.rows.get(links[sym] ?? sym);
 	if (direct) return direct;

@@ -66,7 +66,7 @@ function openWindow(at = '') {
 		if (at) win.loadURL(origin + at);
 		return;
 	}
-	win = new BrowserWindow({ width: 1320, height: 860, minWidth: 440, minHeight: 500, show: false, title: 'Stokbook', icon: ICON, backgroundColor: '#f6f6f4', autoHideMenuBar: true, webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false } });
+	win = new BrowserWindow({ width: 1320, height: 860, minWidth: 440, minHeight: 500, show: false, title: 'Stokbook', icon: ICON, backgroundColor: '#f8f8f7', autoHideMenuBar: true, webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false } });
 	win.loadURL(origin + at);
 	win.once('ready-to-show', () => !SMOKE && win.show());
 	// the app's own pages stay here; anything else opens in your browser
