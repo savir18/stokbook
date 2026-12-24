@@ -1,6 +1,6 @@
 // The real thing: a database made by Microsoft's own Access engine, changed by the app through that engine, and
 // read back. Runs only where the engine is (Windows, STOKBOOK_ACCESS=1); GitHub does this on every upload.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -65,20 +65,30 @@ describe.runIf(process.platform === 'win32' && process.env.STOKBOOK_ACCESS === '
 		await expect(D.addTrades([{ symbol: 'LT', date: '2026-12-22', side: 'buy', qty: 1, price: 1 }, { symbol: 'X'.repeat(60), date: '2026-12-22', side: 'buy', qty: 1, price: 1 }])).rejects.toThrow(/didn't accept that change.*Nothing was changed/);
 		expect(ask('SELECT COUNT(*) FROM [My trades]')).toEqual(before);
 	}, 90_000);
-	it('works while Access has the database open to share', async () => {
-		const other = `${open()} $q.CommandText = 'SELECT * FROM [My trades]'; $r = $q.ExecuteReader(); [void]$r.Read(); Start-Sleep 1; `;
-		const { spawn } = await import('node:child_process');
-		const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `${other} Start-Sleep 25; $c.Close()`], { stdio: 'ignore' });
-		for (let i = 0; i < 100 && !fs.existsSync(file.replace(/accdb$/, 'laccdb')); i++) await new Promise((r) => setTimeout(r, 200));
-		expect(fs.existsSync(file.replace(/accdb$/, 'laccdb'))).toBe(true);
-		await D.addTrade({ symbol: 'WIPRO', date: '2026-12-22', side: 'buy', qty: 7, price: 240 });
-		expect(held()).toContainEqual(['WIPRO', 7]);
-		await expect(D.restoreCopy(D.copies()[0].id)).rejects.toThrow(/open in Access/);
-		p.kill();
+	it('works while another program has the database open to share', async () => {
+		const lock = file.replace(/accdb$/, 'laccdb');
+		const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference = 'Stop'; $c = New-Object System.Data.OleDb.OleDbConnection 'Provider=Microsoft.ACE.OLEDB.16.0;Mode=Share Deny None;Data Source=${file}'; $c.Open(); $q = $c.CreateCommand(); $q.CommandText = 'SELECT * FROM [My trades]'; $r = $q.ExecuteReader(); [void]$r.Read(); 'open'; Start-Sleep 60`]);
+		try {
+			let said = '';
+			p.stderr.on('data', (d) => (said += d));
+			await new Promise<void>((ok, no) => {
+				p.stdout.on('data', (d) => String(d).includes('open') && ok());
+				p.on('exit', () => no(new Error(`it never opened: ${said}`)));
+			});
+			console.log('beside the database while it is open:', fs.readdirSync(path.dirname(file)).join(', '));
+			await D.addTrade({ symbol: 'WIPRO', date: '2026-12-22', side: 'buy', qty: 7, price: 240 });
+			expect(held()).toContainEqual(['WIPRO', 7]);
+			await expect(D.restoreCopy(D.copies()[0].id)).rejects.toThrow(/open in (Access|another program)/);
+			expect(held()).toContainEqual(['WIPRO', 7]);
+		} finally {
+			const gone = new Promise((r) => p.once('exit', r));
+			p.kill();
+			await gone;
+			await new Promise((r) => setTimeout(r, 500));
+			fs.rmSync(lock, { force: true }); // left behind by a program that was stopped, not closed
+		}
 	}, 120_000);
 	it('brings back an earlier copy that Access can still open', async () => {
-		await new Promise((r) => setTimeout(r, 3000));
-		fs.rmSync(file.replace(/accdb$/, 'laccdb'), { force: true }); // left behind by the program that was stopped
 		await D.restoreCopy(D.copies().at(-1)!.id);
 		expect(ask('SELECT [Stock] FROM [My trades] ORDER BY [ID]')).toEqual(['TCS', 'ITC']);
 	}, 90_000);
