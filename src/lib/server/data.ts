@@ -545,7 +545,9 @@ export function restoreCopy(id: string): Promise<Copy> {
 		const c = copies().find((x) => x.id === id);
 		if (!c) throw new UserError('That copy is no longer there.');
 		const file = readSettings()[c.kind]!.path;
-		const open = [path.join(path.dirname(file), `~$${c.name}`), file.replace(/\.accdb$/i, '.laccdb').replace(/\.mdb$/i, '.ldb')].some((f) => f !== file && fs.existsSync(f));
+		// Excel's lock file, or Access's (which depends on the program that opened the database)
+		const base = file.slice(0, -path.extname(file).length);
+		const open = (isAccess(file) ? [`${base}.laccdb`, `${base}.ldb`] : [path.join(path.dirname(file), `~$${c.name}`)]).some((f) => fs.existsSync(f));
 		if (open) throw new UserError(`${c.name} is open in ${isAccess(file) ? 'Access' : 'Excel'}. Close it there, then try again. Nothing was changed.`);
 		const bytes = fs.readFileSync(path.join(backups(), id));
 		const tmp = path.join(path.dirname(file), `.${c.name}.stokbook-tmp`);

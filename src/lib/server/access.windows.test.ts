@@ -66,7 +66,6 @@ describe.runIf(process.platform === 'win32' && process.env.STOKBOOK_ACCESS === '
 		expect(ask('SELECT COUNT(*) FROM [My trades]')).toEqual(before);
 	}, 90_000);
 	it('works while another program has the database open to share', async () => {
-		const lock = file.replace(/accdb$/, 'laccdb');
 		const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference = 'Stop'; $c = New-Object System.Data.OleDb.OleDbConnection 'Provider=Microsoft.ACE.OLEDB.16.0;Mode=Share Deny None;Data Source=${file}'; $c.Open(); $q = $c.CreateCommand(); $q.CommandText = 'SELECT * FROM [My trades]'; $r = $q.ExecuteReader(); [void]$r.Read(); 'open'; Start-Sleep 60`]);
 		try {
 			let said = '';
@@ -75,17 +74,16 @@ describe.runIf(process.platform === 'win32' && process.env.STOKBOOK_ACCESS === '
 				p.stdout.on('data', (d) => String(d).includes('open') && ok());
 				p.on('exit', () => no(new Error(`it never opened: ${said}`)));
 			});
-			console.log('beside the database while it is open:', fs.readdirSync(path.dirname(file)).join(', '));
 			await D.addTrade({ symbol: 'WIPRO', date: '2026-12-22', side: 'buy', qty: 7, price: 240 });
 			expect(held()).toContainEqual(['WIPRO', 7]);
-			await expect(D.restoreCopy(D.copies()[0].id)).rejects.toThrow(/open in (Access|another program)/);
+			await expect(D.restoreCopy(D.copies()[0].id)).rejects.toThrow(/open in Access/);
 			expect(held()).toContainEqual(['WIPRO', 7]);
 		} finally {
 			const gone = new Promise((r) => p.once('exit', r));
 			p.kill();
 			await gone;
 			await new Promise((r) => setTimeout(r, 500));
-			fs.rmSync(lock, { force: true }); // left behind by a program that was stopped, not closed
+			for (const x of ['laccdb', 'ldb']) fs.rmSync(file.replace(/accdb$/, x), { force: true }); // left behind by a program that was stopped, not closed
 		}
 	}, 120_000);
 	it('brings back an earlier copy that Access can still open', async () => {
