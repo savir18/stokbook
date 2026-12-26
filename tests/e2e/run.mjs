@@ -275,7 +275,7 @@ try {
 		await page.goto(`${base}/deposits`);
 		const add = async (o) => { for (const [k, v] of Object.entries(o)) await page.fill(`form[action="?/save"] [name=${k}]`, v); await page.click('form[action="?/save"] button:not([type=button])'); };
 		await page.click('text=Add a deposit');
-		const soon = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10);
+		const soon = new Date(Date.now() + 330 * 60e3 + 5 * 864e5).toISOString().slice(0, 10);
 		await add({ bank: 'SBI', label: '123456789012', amount: '1,00,000', rate: '7', start: '2025-12-27', maturity: soon });
 		await has(/last 4 digits/);
 		await add({ label: '9012' });
